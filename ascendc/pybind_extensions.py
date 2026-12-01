@@ -55,6 +55,7 @@ _PYBIND_FAMILY_OPERATORS = {
     "complex_mul": {"complex_mul", "complex_mul_grad"},
     "fused_bias_softmax": {"fused_bias_softmax", "fused_softmax_grad"},
     "roi_align_rotated": {"roi_align_rotated", "roi_align_rotated_grad"},
+    "swap_align2nat": {"swap_align2nat", "swap_align2nat_grad"},
 }
 
 ASCEND_DIR = os.environ.get("ASCEND_HOME_PATH", "/usr/local/Ascend/cann-9.0.0")

@@ -2,7 +2,7 @@
 
 English | [简体中文](../zh/op_list.md)
 
-This repository currently delivers 9 AscendC/CANN OPP operators, 8 Triton-Ascend Python operators and 3 Composite-Torch (pure PyTorch) operators. Each operator is documented with its mathematical definition, inputs/outputs and constraints; for Python / aclnn signatures see the [API List](api_list.md).
+This repository currently delivers 11 AscendC/CANN OPP operators, 8 Triton-Ascend Python operators and 3 Composite-Torch (pure PyTorch) operators. Each operator is documented with its mathematical definition, inputs/outputs and constraints; for Python / aclnn signatures see the [API List](api_list.md).
 
 ## Overview
 
@@ -17,6 +17,8 @@ This repository currently delivers 9 AscendC/CANN OPP operators, 8 Triton-Ascend
 | `CustomGRUV2` | AscendC | `aclnnCustomGRUV2` / `custom_gru_v2` | [`ascendc/operators/custom_gru_v2/`](../../ascendc/operators/custom_gru_v2/) | single-layer fused GRU kernel (gate order [r; z; n] matches PyTorch nn.GRU, tanh uses the 2·sigmoid(2x)−1 stable form), unidirectional/bidirectional, backward handled by Python autograd | `float32` / `ND` | Ascend 910B |
 | `ROIAlignRotated` | AscendC | `aclnnROIAlignRotated` / `roi_align_rotated` | [`ascendc/operators/roi_align_rotated/`](../../ascendc/operators/roi_align_rotated/) | rotated ROIAlign: `input[N,C,H,W] + rois[K,6] -> out[K,C,PH,PW]` | `float32` / `ND` | Ascend 910B |
 | `ROIAlignRotatedGrad` | AscendC | `aclnnROIAlignRotatedGrad` (backward driven by `roi_align_rotated` autograd) | [`ascendc/operators/roi_align_rotated_grad/`](../../ascendc/operators/roi_align_rotated_grad/) | backward of `ROIAlignRotated` | `float32` / `ND` | Ascend 910B |
+| `SwapAlign2Nat` | AscendC | `aclnnSwapAlign2Nat` / `swap_align2nat` | [`ascendc/operators/swap_align2nat/`](../../ascendc/operators/swap_align2nat/) | TensorMask SwapAlign2Nat: 16-point 4D linear interpolation | `float32` / `ND` | Ascend 910B |
+| `SwapAlign2NatGrad` | AscendC | `aclnnSwapAlign2NatGrad` (backward driven by `swap_align2nat` autograd) | [`ascendc/operators/swap_align2nat_grad/`](../../ascendc/operators/swap_align2nat_grad/) | backward of `SwapAlign2Nat` | `float32` / `ND` | Ascend 910B |
 | `real_rfft` | Triton-Ascend | `oil_gas_ops_prospect.real_fft.real_rfft` | [`triton-ascend/real_fft/`](../../triton-ascend/real_fft/) | real forward FFT: `x → (xr, xi)` | the NPU kernel is `float32` | Ascend 910B |
 | `real_irfft` | Triton-Ascend | `oil_gas_ops_prospect.real_fft.real_irfft` | [`triton-ascend/real_fft/`](../../triton-ascend/real_fft/) | real reconstruction from a half spectrum: `(xr, xi), n → y` | the NPU kernel is `float32` | Ascend 910B |
 | `real_rfft2` | Triton-Ascend | `oil_gas_ops_prospect.real_fft.real_rfft2` | [`triton-ascend/real_fft/`](../../triton-ascend/real_fft/) | 2-D real forward FFT: `x → (xr, xi)` (composed interface, no new kernel) | the NPU kernel is `float32` | Ascend 910B |
@@ -334,8 +336,83 @@ accumulates in UB and writes the slab back.
 
 #### Constraints
 
-- Slab coverage is asserted by ophost UT: every `grad_input` element is handled exactly once.
+- Row coverage, 64B alignment and the UB budget are asserted by ophost UT.
+- At most 128KB UB per core; extremely large `W` falls back to the per-element scalar path.
 - Precision: fp32 `max_abs <= 1e-5`; tests share the forward directory.
+
+---
+
+### SwapAlign2Nat
+
+detectron2 TensorMask `SwapAlign2Nat`. AIV-only; the output is partitioned by complete rows (64B-aligned core boundaries) with row-wise channel mixing and Gather.
+
+#### Mathematical Definition
+
+Input \(X\in\mathbb{R}^{N\times C\times H\times W}\), \(C=V\cdot U\), \(V=U=\sqrt C\).
+\(V'=\lambda V,\ U'=\lambda U,\ H'=\lceil H/\lambda\rceil,\ W'=\lceil W/\lambda\rceil\).
+
+For output \((n,v',u',y,x)\):
+
+\[
+\begin{aligned}
+o_x &= x\lambda + u' - U'/2 + 0.5,\quad o_y = y\lambda + v' - V'/2 + 0.5 \\
+o_u &= (u'+0.5)/\lambda - 0.5,\quad o_v = (v'+0.5)/\lambda - 0.5
+\end{aligned}
+\]
+
+Take floor/ceil neighbours of \((o_x,o_y,o_u,o_v)\) and sum 16 four-dimensional linear
+interpolation terms; any out-of-bound axis contributes `pad_val`, not 0.
+
+The fractional parts of \(o_y\) and \(o_x\) depend only on \(v'/u'\), not on \(y/x\). After
+fixing an output channel the whole plane is a **fixed-phase 2D resample**: 1-2 source rows per
+row, 1-2 source columns per column, and at most 4 source channels per pixel. The kernel loads
+source rows into UB in bands, mixes channels with vector ops, and uses Gather for the fixed
+stride; out-of-bound `pad_val` is handled by an analytic correction instead of per-element
+branches.
+
+#### Inputs and Outputs
+
+| Direction | Name | Meaning | shape | dtype |
+|-----------|------|---------|-------|-------|
+| input | `x` | input features | `[N,C,H,W]`, `C` is a perfect square | `float32` / `ND` |
+| attrs | `lambda_val` / `pad_val` | unit-length ratio (>=1) / out-of-bound padding (default -6) | scalar | — |
+| output | `y` | output features | `[N,V'U',H',W']` | `float32` / `ND` |
+
+#### Constraints
+
+- Input is 4D; `C=V*U` with `V==U`; `lambda_val >= 1`; `H/W` may be 0.
+- AIV-only; output partitioned by complete rows with 64B-aligned core start offsets; at most 128KB UB per core.
+- Extremely large `W` (when the vectorized buffers do not fit) automatically falls back to the per-element scalar path, so every valid shape remains executable.
+- Precision: fp32 `max_abs <= 1e-5`; CPU float64 `gradcheck` plus an adjoint identity with
+  the pad constant term.
+- Tests: [`tests/ascendc/swap_align2nat/`](../../tests/ascendc/swap_align2nat/), [`tests/st/aclnnSwapAlign2Nat/`](../../tests/st/aclnnSwapAlign2Nat/).
+
+---
+
+### SwapAlign2NatGrad
+
+Backward of `SwapAlign2Nat`. AIV-only; `grad_input` is partitioned by complete rows with 64B-aligned core boundaries.
+
+#### Mathematical Definition
+
+The forward is a fixed-phase λ-times upsampling; its transpose maps each input pixel to at most
+one output pixel per reference output channel (up to 2x2 when λ=1 with a half phase). The
+backward therefore gathers the needed output rows into UB, extracts columns per input row,
+weights and accumulates them, then writes complete rows back. Out-of-bound terms are skipped;
+every input element has a single owner, uses a fixed accumulation order, and no atomics.
+
+#### Inputs and Outputs
+
+| Direction | Name | Meaning | shape | dtype |
+|-----------|------|---------|-------|-------|
+| input | `grad_output` | \(\partial L/\partial y\) | `[N,V'U',H',W']` | `float32` / `ND` |
+| attrs | `lambda_val` / `batch_size` / `channels` / `height` / `width` | forward shape and attrs | scalar | — |
+| output | `grad_input` | \(\partial L/\partial x\) | `[N,C,H,W]` | `float32` / `ND` |
+
+#### Constraints
+
+- Slab coverage is asserted by ophost UT.
+- Precision matches the forward; forward and backward satisfy the adjoint identity.
 
 ---
 

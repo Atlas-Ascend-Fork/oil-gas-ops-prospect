@@ -39,4 +39,5 @@ collect_ignore = [
     "ascendc/complex_mul/test_complex_mul_npu.py",
     "ascendc/fused_bias_softmax/test_fused_bias_softmax_npu.py",
     "ascendc/roi_align_rotated/test_roi_align_rotated_npu.py",
+    "ascendc/swap_align2nat/test_swap_align2nat_npu.py",
 ]

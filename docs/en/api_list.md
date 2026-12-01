@@ -11,6 +11,7 @@ oil_gas_ops_prospect
 ├── conv3d_gelu           # conv3d_gelu
 ├── custom_gru_v2         # custom_gru_v2, CustomGRU
 ├── roi_align_rotated     # roi_align_rotated, ROIAlignRotated, torch_roi_align_rotated
+├── swap_align2nat        # swap_align2nat, SwapAlign2Nat, torch_swap_align2nat
 ├── real_fft              # real_rfft, real_irfft, real_rfft2, real_irfft2, make_basis
 ├── complex_reciprocal    # complex_reciprocal (either z or xr, xi)
 ├── complex_exp           # complex_exp
@@ -662,6 +663,43 @@ Pure torch reference with the same signature as `roi_align_rotated`; used for CP
 
 ---
 
+## `oil_gas_ops_prospect.swap_align2nat`
+
+### `swap_align2nat`
+
+```python
+from oil_gas_ops_prospect.swap_align2nat import swap_align2nat
+
+def swap_align2nat(
+    x: torch.Tensor,
+    lambda_val: int,
+    pad_val: float = -6.0,
+) -> torch.Tensor
+```
+
+TensorMask `SwapAlign2Nat`. `x [N,C,H,W]` with `C` a perfect square; returns
+`[N, lambda^2*C, ceil(H/lambda), ceil(W/lambda)]`.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `x` | `torch.Tensor` | input features, `float32` (fp16 is cast internally and cast back) |
+| `lambda_val` | `int` | unit-length ratio, must be >= 1 |
+| `pad_val` | `float` | padding for out-of-bound pixels, default -6.0 |
+
+**Implementation selection**: default `auto`; NPU + fp32 uses the AscendC fused operator, otherwise
+the pure torch reference. `OIL_GAS_OPS_SWAP_ALIGN2NAT_IMPL=torch|ascendc|auto`;
+`OIL_GAS_OPS_REQUIRE_ASCENDC_SWAP_ALIGN2NAT=1` disables fallback. Autograd is supported.
+
+### `SwapAlign2Nat`
+
+`nn.Module` form: `SwapAlign2Nat(lambda_val, pad_val=-6.0)`, `forward(x)`.
+
+### `torch_swap_align2nat`
+
+Pure torch reference with the same signature as `swap_align2nat`; used for CPU/NPU fallback and tests.
+
+---
+
 ## aclnn APIs
 
 Once the OPP `.run` package is installed, the CANN side uses the standard two-phase entry (`GetWorkspaceSize` + execute). The in-repo pybind bindings call it exactly this way:
@@ -676,6 +714,8 @@ Once the OPP `.run` package is installed, the CANN side uses the standard two-ph
 | `aclnnConv3dGeluGrad` / `aclnnConv3dGeluGradGetWorkspaceSize` | `Conv3DGeluGrad` | `dy, x, weight, bias → dx, dW, db` | recompute conv3d, then GELU backward, then conv3d backward |
 | `aclnnROIAlignRotated` / `aclnnROIAlignRotatedGetWorkspaceSize` | `ROIAlignRotated` | `input, rois, spatial_scale, pooled_height, pooled_width, sampling_ratio → out` | output `[K,C,PH,PW]` |
 | `aclnnROIAlignRotatedGrad` / `aclnnROIAlignRotatedGradGetWorkspaceSize` | `ROIAlignRotatedGrad` | `grad_output, rois, spatial_scale, pooled_height, pooled_width, sampling_ratio, N, C, H, W → grad_input` | output `[N,C,H,W]` |
+| `aclnnSwapAlign2Nat` / `aclnnSwapAlign2NatGetWorkspaceSize` | `SwapAlign2Nat` | `x, lambda_val, pad_val → y` | output `[N,V'U',H',W']` |
+| `aclnnSwapAlign2NatGrad` / `aclnnSwapAlign2NatGradGetWorkspaceSize` | `SwapAlign2NatGrad` | `grad_output, lambda_val, N, C, H, W → grad_input` | output `[N,C,H,W]` |
 
 The opapi shared library of the custom operators lives in `${ASCEND_HOME_PATH}/opp/vendors/customize/op_api/lib` and must be added to `LD_LIBRARY_PATH` before calling. For the binding implementation see [`ascendc/pybind/csrc/`](../../ascendc/pybind/csrc/).
 
@@ -699,6 +739,8 @@ Custom environment variables all use the `OIL_GAS_OPS_` prefix.
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_CONV3D_GELU` | `0` / `1` | `0` | set to `1` to forbid the PyTorch fallback |
 | `OIL_GAS_OPS_ROI_ALIGN_ROTATED_IMPL` | `torch` / `ascendc` / `auto` | `auto` | implementation selection for `roi_align_rotated` |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_ROI_ALIGN_ROTATED` | `0` / `1` | `0` | disallow fallback to PyTorch when set to `1` |
+| `OIL_GAS_OPS_SWAP_ALIGN2NAT_IMPL` | `torch` / `ascendc` / `auto` | `auto` | implementation selection for `swap_align2nat` |
+| `OIL_GAS_OPS_REQUIRE_ASCENDC_SWAP_ALIGN2NAT` | `0` / `1` | `0` | disallow fallback to PyTorch when set to `1` |
 | `OIL_GAS_OPS_RECIP_BLOCK` | positive integer (power of two) | `2048` | tile size of `complex_reciprocal` (rounded down to a power of two, clamped to `[16, 2048]`); an explicit `block_size` argument takes precedence |
 | `OIL_GAS_OPS_INTERPOLATE_IMPL` | `auto` / `triton` / `torch` | `auto` | implementation choice for `interpolate`; `auto` uses Cube for large 5D fp32 outputs and falls back natively for 4D, small outputs and non-fp32 inputs |
 | `OIL_GAS_OPS_FFT_BLOCK_M` | positive integer | `512` | row tile size of the DFT matmul in `real_rfft` / `real_irfft` (and in `real_rfft2` / `real_irfft2`, which compose them), for performance tuning (sweep 128 / 256 / 512). Read once per process on first use, so set it before starting Python |

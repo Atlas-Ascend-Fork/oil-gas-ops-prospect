@@ -110,6 +110,9 @@ DOC_CHECKS: list[tuple[str, str, tuple[str, ...], str]] = [
             "ROIAlignRotated",
             "ROIAlignRotatedGrad",
             "aclnnROIAlignRotated",
+            "SwapAlign2Nat",
+            "SwapAlign2NatGrad",
+            "aclnnSwapAlign2Nat",
             "complex_addcmul",
             "complex_index_select",
             "数学定义",
@@ -141,6 +144,8 @@ DOC_CHECKS: list[tuple[str, str, tuple[str, ...], str]] = [
             "aclnnCustomGRUV2",
             "roi_align_rotated",
             "aclnnROIAlignRotated",
+            "swap_align2nat",
+            "aclnnSwapAlign2Nat",
             "complex_addcmul",
             "complex_index_select",
         ),
@@ -270,6 +275,7 @@ def check_api() -> int:
     from oil_gas_ops_prospect.complex_index_select import complex_index_select
     from oil_gas_ops_prospect.real_fft import real_irfft, real_irfft2, real_rfft, real_rfft2
     from oil_gas_ops_prospect.roi_align_rotated import ROIAlignRotated, roi_align_rotated
+    from oil_gas_ops_prospect.swap_align2nat import SwapAlign2Nat, swap_align2nat
 
     zc = torch.randn(2, 3) + 1j * torch.randn(2, 3)
     if not torch.equal(complex_reciprocal(zc), 1 / zc):
@@ -358,6 +364,14 @@ def check_api() -> int:
     if tuple(ra_mod(ra_in, ra_rois).shape) != (1, 1, 4, 4):
         return _fail("ROIAlignRotated module shape")
 
+    sa_in = torch.randn(1, 4, 10, 10)
+    sa_out = swap_align2nat(sa_in, 2, -6.0)
+    if tuple(sa_out.shape) != (1, 16, 5, 5):
+        return _fail("swap_align2nat shape")
+    sa_mod = SwapAlign2Nat(2)
+    if tuple(sa_mod(sa_in).shape) != (1, 16, 5, 5):
+        return _fail("SwapAlign2Nat module shape")
+
     za = torch.randn(2, 3) + 1j * torch.randn(2, 3)
     zc = complex_addcmul(za, za, za, value=1 + 2j)
     ref = torch.addcmul(za, za, za, value=1 + 2j)
@@ -380,7 +394,7 @@ def check_api() -> int:
         "PASS public API CPU fallback: complex_mul fused_bias_softmax "
         "fused_softmax_grad attention_core real_rfft real_irfft real_rfft2 real_irfft2 "
         "complex_reciprocal complex_exp interpolate Conv3d conv3d conv3d_gelu "
-        "custom_gru_v2 roi_align_rotated complex_addcmul complex_index_select"
+        "custom_gru_v2 roi_align_rotated swap_align2nat complex_addcmul complex_index_select"
     )
     return 0
 

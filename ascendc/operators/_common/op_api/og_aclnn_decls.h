@@ -125,4 +125,27 @@ aclnnStatus aclnnROIAlignRotatedGrad(void* workspace, uint64_t workspaceSize, ac
 }
 #endif
 
+#if __has_include("aclnn_swap_align2_nat.h")
+#include "aclnn_swap_align2_nat.h"
+#else
+extern "C" {
+aclnnStatus aclnnSwapAlign2NatGetWorkspaceSize(const aclTensor* x, int64_t lambdaVal, double padVal,
+                                               const aclTensor* out, uint64_t* workspaceSize, aclOpExecutor** executor);
+aclnnStatus aclnnSwapAlign2Nat(void* workspace, uint64_t workspaceSize, aclOpExecutor* executor, aclrtStream stream);
+}
+#endif
+
+#if __has_include("aclnn_swap_align2_nat_grad.h")
+#include "aclnn_swap_align2_nat_grad.h"
+#else
+extern "C" {
+aclnnStatus aclnnSwapAlign2NatGradGetWorkspaceSize(const aclTensor* gradOutput, int64_t lambdaVal, int64_t batchSize,
+                                                   int64_t channels, int64_t height, int64_t width,
+                                                   const aclTensor* out, uint64_t* workspaceSize,
+                                                   aclOpExecutor** executor);
+aclnnStatus aclnnSwapAlign2NatGrad(void* workspace, uint64_t workspaceSize, aclOpExecutor* executor,
+                                   aclrtStream stream);
+}
+#endif
+
 #endif // OG_ACLNN_DECLS_H

@@ -177,6 +177,11 @@ __aicore__ inline BilinearGrad ComputeBilinearGrad(int64_t height, int64_t width
     return result;
 }
 
+/**
+ * SwapAlign2Nat 前向的越界取值已改到算子自己的 kernel 内（标量兜底路径），
+ * 这里不再保留通用 helper，避免共享头文件被单个算子绑定。
+ */
+
 } // namespace OgIndex
 
 #endif // OG_INDEX_KERNEL_H

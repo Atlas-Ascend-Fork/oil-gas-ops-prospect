@@ -11,6 +11,7 @@ oil_gas_ops_prospect
 ├── conv3d_gelu           # conv3d_gelu
 ├── custom_gru_v2         # custom_gru_v2, CustomGRU
 ├── roi_align_rotated     # roi_align_rotated, ROIAlignRotated, torch_roi_align_rotated
+├── swap_align2nat        # swap_align2nat, SwapAlign2Nat, torch_swap_align2nat
 ├── real_fft              # real_rfft, real_irfft, real_rfft2, real_irfft2, make_basis
 ├── complex_reciprocal   # complex_reciprocal（z 或 xr, xi 两种形式）
 ├── complex_exp          # complex_exp
@@ -662,6 +663,43 @@ def roi_align_rotated(
 
 ---
 
+## `oil_gas_ops_prospect.swap_align2nat`
+
+### `swap_align2nat`
+
+```python
+from oil_gas_ops_prospect.swap_align2nat import swap_align2nat
+
+def swap_align2nat(
+    x: torch.Tensor,
+    lambda_val: int,
+    pad_val: float = -6.0,
+) -> torch.Tensor
+```
+
+TensorMask `SwapAlign2Nat`。`x [N,C,H,W]` 且 `C` 为完全平方数；返回
+`[N, lambda^2*C, ceil(H/lambda), ceil(W/lambda)]`。
+
+| 参数 | 类型 | 说明 |
+|------|------|------|
+| `x` | `torch.Tensor` | 输入特征，`float32`（fp16 输入内部转 fp32 后再转回） |
+| `lambda_val` | `int` | 单位长度比，必须 >= 1 |
+| `pad_val` | `float` | 越界像素填充值，默认 -6.0 |
+
+**实现选择**：默认 `auto`，NPU + fp32 走 AscendC 融合算子，否则走纯 torch 参考。
+`OIL_GAS_OPS_SWAP_ALIGN2NAT_IMPL=torch|ascendc|auto`；`OIL_GAS_OPS_REQUIRE_ASCENDC_SWAP_ALIGN2NAT=1`
+时禁止回退。支持 autograd。
+
+### `SwapAlign2Nat`
+
+`nn.Module` 形态：`SwapAlign2Nat(lambda_val, pad_val=-6.0)`，`forward(x)`。
+
+### `torch_swap_align2nat`
+
+纯 torch 参考实现，签名同 `swap_align2nat`；用于 CPU/NPU 回退和对拍。
+
+---
+
 ## aclnn 接口
 
 安装 OPP `.run` 包后，CANN 侧走标准两段式入口（`GetWorkspaceSize` + 执行）。仓内 pybind 即按此直调：
@@ -676,6 +714,8 @@ def roi_align_rotated(
 | `aclnnConv3dGeluGrad` / `aclnnConv3dGeluGradGetWorkspaceSize` | `Conv3DGeluGrad` | `dy, x, weight, bias → dx, dW, db` | 先重算 conv3d，再 GELU 反向，再 conv3d 反向 |
 | `aclnnROIAlignRotated` / `aclnnROIAlignRotatedGetWorkspaceSize` | `ROIAlignRotated` | `input, rois, spatial_scale, pooled_height, pooled_width, sampling_ratio → out` | 输出 `[K,C,PH,PW]` |
 | `aclnnROIAlignRotatedGrad` / `aclnnROIAlignRotatedGradGetWorkspaceSize` | `ROIAlignRotatedGrad` | `grad_output, rois, spatial_scale, pooled_height, pooled_width, sampling_ratio, N, C, H, W → grad_input` | 输出 `[N,C,H,W]` |
+| `aclnnSwapAlign2Nat` / `aclnnSwapAlign2NatGetWorkspaceSize` | `SwapAlign2Nat` | `x, lambda_val, pad_val → y` | 输出 `[N,V'U',H',W']` |
+| `aclnnSwapAlign2NatGrad` / `aclnnSwapAlign2NatGradGetWorkspaceSize` | `SwapAlign2NatGrad` | `grad_output, lambda_val, N, C, H, W → grad_input` | 输出 `[N,C,H,W]` |
 
 自定义算子的 opapi 动态库位于 `${ASCEND_HOME_PATH}/opp/vendors/customize/op_api/lib`，调用前需将其加入 `LD_LIBRARY_PATH`。绑定实现见 [`ascendc/pybind/csrc/`](../../ascendc/pybind/csrc/)。
 
@@ -699,6 +739,8 @@ Triton 算子没有 aclnn 入口。
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_CONV3D_GELU` | `0` / `1` | `0` | 置 `1` 时禁止回退到 PyTorch |
 | `OIL_GAS_OPS_ROI_ALIGN_ROTATED_IMPL` | `torch` / `ascendc` / `auto` | `auto` | `roi_align_rotated` 的实现选择 |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_ROI_ALIGN_ROTATED` | `0` / `1` | `0` | 置 `1` 时禁止回退到 PyTorch |
+| `OIL_GAS_OPS_SWAP_ALIGN2NAT_IMPL` | `torch` / `ascendc` / `auto` | `auto` | `swap_align2nat` 的实现选择 |
+| `OIL_GAS_OPS_REQUIRE_ASCENDC_SWAP_ALIGN2NAT` | `0` / `1` | `0` | 置 `1` 时禁止回退到 PyTorch |
 | `OIL_GAS_OPS_RECIP_BLOCK` | 正整数（2 的幂） | `2048` | `complex_reciprocal` 的 tile 大小（向下取整到 2 的幂，钳制 `[16, 2048]`）；显式传入的 `block_size` 参数优先 |
 | `OIL_GAS_OPS_INTERPOLATE_IMPL` | `auto` / `triton` / `torch` | `auto` | `interpolate` 的实现选择；`auto` 对大 5D fp32 输出走 Cube，4D/小输出/非 fp32 回退原生 |
 | `OIL_GAS_OPS_FFT_BLOCK_M` | 正整数 | `512` | `real_rfft` / `real_irfft`（以及在其上组合的 `real_rfft2` / `real_irfft2`）的 DFT-matmul 行分块大小，用于性能调优（可扫 128 / 256 / 512）。每进程首次使用时读取一次并缓存，需在启动 Python 前设置 |

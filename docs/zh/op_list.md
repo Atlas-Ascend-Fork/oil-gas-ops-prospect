@@ -2,7 +2,7 @@
 
 简体中文 | [English](../en/op_list.md)
 
-当前仓库交付 9 个 AscendC/CANN OPP 算子、8 个 Triton-Ascend Python 算子和 3 个 Composite-Torch（纯 PyTorch）算子。每个算子单独说明数学定义、输入输出与约束；Python / aclnn 签名见[接口列表](api_list.md)。
+当前仓库交付 11 个 AscendC/CANN OPP 算子、8 个 Triton-Ascend Python 算子和 3 个 Composite-Torch（纯 PyTorch）算子。每个算子单独说明数学定义、输入输出与约束；Python / aclnn 签名见[接口列表](api_list.md)。
 
 ## 总览
 
@@ -17,6 +17,8 @@
 | `CustomGRUV2` | AscendC | `aclnnCustomGRUV2` / `custom_gru_v2` | [`ascendc/operators/custom_gru_v2/`](../../ascendc/operators/custom_gru_v2/) | 单层 GRU 融合 kernel（gate 行序 [r; z; n] 与 PyTorch nn.GRU 一致，tanh 用 2·sigmoid(2x)−1 稳定形式），单向/双向，反向由 Python autograd 承担 | `float32` / `ND` | Ascend 910B |
 | `ROIAlignRotated` | AscendC | `aclnnROIAlignRotated` / `roi_align_rotated` | [`ascendc/operators/roi_align_rotated/`](../../ascendc/operators/roi_align_rotated/) | 旋转 ROIAlign：`input[N,C,H,W] + rois[K,6] -> out[K,C,PH,PW]` | `float32` / `ND` | Ascend 910B |
 | `ROIAlignRotatedGrad` | AscendC | `aclnnROIAlignRotatedGrad`（反向由 `roi_align_rotated` 的 autograd 调用） | [`ascendc/operators/roi_align_rotated_grad/`](../../ascendc/operators/roi_align_rotated_grad/) | `ROIAlignRotated` 的反向 | `float32` / `ND` | Ascend 910B |
+| `SwapAlign2Nat` | AscendC | `aclnnSwapAlign2Nat` / `swap_align2nat` | [`ascendc/operators/swap_align2nat/`](../../ascendc/operators/swap_align2nat/) | TensorMask SwapAlign2Nat：16 点四维线性插值 | `float32` / `ND` | Ascend 910B |
+| `SwapAlign2NatGrad` | AscendC | `aclnnSwapAlign2NatGrad`（反向由 `swap_align2nat` 的 autograd 调用） | [`ascendc/operators/swap_align2nat_grad/`](../../ascendc/operators/swap_align2nat_grad/) | `SwapAlign2Nat` 的反向 | `float32` / `ND` | Ascend 910B |
 | `real_rfft` | Triton-Ascend | `oil_gas_ops_prospect.real_fft.real_rfft` | [`triton-ascend/real_fft/`](../../triton-ascend/real_fft/) | 实数正向 FFT：`x → (xr, xi)` | NPU kernel 为 `float32` | Ascend 910B |
 | `real_irfft` | Triton-Ascend | `oil_gas_ops_prospect.real_fft.real_irfft` | [`triton-ascend/real_fft/`](../../triton-ascend/real_fft/) | 半谱重建实数：`(xr, xi), n → y` | NPU kernel 为 `float32` | Ascend 910B |
 | `real_rfft2` | Triton-Ascend | `oil_gas_ops_prospect.real_fft.real_rfft2` | [`triton-ascend/real_fft/`](../../triton-ascend/real_fft/) | 二维实数正向 FFT：`x → (xr, xi)`（组合接口，无新 kernel） | NPU kernel 为 `float32` | Ascend 910B |
@@ -334,6 +336,77 @@ g_{n,c,y_l,x_l} \mathrel{+}= \frac{g^{out}_{k,c,ph,pw} w_1}{g_h g_w},\quad \ldot
 
 - 切分覆盖性由 ophost UT 断言：每个 grad_input 元素恰好被一个核处理一次。
 - 精度验收：fp32 `max_abs ≤ 1e-5`；测试同前向目录。
+
+---
+
+### SwapAlign2Nat
+
+detectron2 TensorMask 的 `SwapAlign2Nat`。AIV-only，前向按输出行分核（核边界 64B 对齐）；行内 channel 混合 + Gather 向量化。
+
+#### 数学定义
+
+输入 \(X\in\mathbb{R}^{N\times C\times H\times W}\)，\(C=V\cdot U\)，\(V=U=\sqrt C\)。
+\(V'=\lambda V,\ U'=\lambda U,\ H'=\lceil H/\lambda\rceil,\ W'=\lceil W/\lambda\rceil\)。
+
+对输出 \((n,v',u',y,x)\)：
+
+\[
+\begin{aligned}
+o_x &= x\lambda + u' - U'/2 + 0.5,\quad o_y = y\lambda + v' - V'/2 + 0.5 \\
+o_u &= (u'+0.5)/\lambda - 0.5,\quad o_v = (v'+0.5)/\lambda - 0.5
+\end{aligned}
+\]
+
+对 \((o_x,o_y,o_u,o_v)\) 各取 floor/ceil 两个邻点，共 16 项四维线性插值；任一维越界
+用 `pad_val` 参与加权（不是 0）。
+
+由于 \(o_y\) 与 \(o_x\) 的小数部分只与 \(v'/u'\) 有关、与 \(y/x\) 无关，固定输出通道后
+整个平面是**固定相位的 2D 重采样**：每行 1~2 个源行、每列 1~2 个源列、每像素 ≤4 个
+源 channel。实现上按行把源行整段搬入 UB、向量混合 channel，再用 Gather 按固定步长取列；
+越界 `pad_val` 用解析修正项处理，不逐元素分支。
+
+#### 输入输出
+
+| 方向 | 名称 | 含义 | shape | dtype |
+|------|------|------|-------|-------|
+| 输入 | `x` | 输入特征 | `[N,C,H,W]`，`C` 为完全平方数 | `float32` / `ND` |
+| 属性 | `lambda_val` / `pad_val` | 单位长度比（≥1）/ 越界填充值（默认 -6） | 标量 | — |
+| 输出 | `y` | 输出特征 | `[N,V'U',H',W']` | `float32` / `ND` |
+
+#### 约束
+
+- 输入 4D；`C=V*U` 且 `V==U`；`lambda_val >= 1`；`H/W` 可为 0。
+- AIV-only；输出按整行分核，核起始偏移 64B 对齐；单核 UB 驻留 ≤128KB。
+- 极端大 `W`（向量化缓冲放不下）自动走逐元素标量兜底，保证合法 shape 均可执行。
+- 精度验收：fp32 `max_abs ≤ 1e-5`；CPU float64 `gradcheck` + 含 pad 常数项的伴随恒等式。
+- 测试：[`tests/ascendc/swap_align2nat/`](../../tests/ascendc/swap_align2nat/)、[`tests/st/aclnnSwapAlign2Nat/`](../../tests/st/aclnnSwapAlign2Nat/)。
+
+---
+
+### SwapAlign2NatGrad
+
+`SwapAlign2Nat` 的反向。AIV-only，按 `grad_input` 整行分核（核边界 64B 对齐）。
+
+#### 数学定义
+
+前向是固定相位的 λ 倍上采样；其转置对每个输入像素、每个参考输出 channel 最多只对应
+1 个输出像素（λ=1 半相位时最多 2×2 个）。反向按此做 Gather 抽取 + 累加：先把需要的
+输出行整段搬入 UB，再按输入行取列、加权累加，最后整行回写。越界项直接跳过；每个输入
+元素单属主、累加顺序固定，不使用原子操作。
+
+#### 输入输出
+
+| 方向 | 名称 | 含义 | shape | dtype |
+|------|------|------|-------|-------|
+| 输入 | `grad_output` | \(\partial L/\partial y\) | `[N,V'U',H',W']` | `float32` / `ND` |
+| 属性 | `lambda_val` / `batch_size` / `channels` / `height` / `width` | 前向形状与属性 | 标量 | — |
+| 输出 | `grad_input` | \(\partial L/\partial x\) | `[N,C,H,W]` | `float32` / `ND` |
+
+#### 约束
+
+- 切分覆盖性、64B 对齐与 UB 预算由 ophost UT 断言。
+- 单核 UB 驻留 ≤128KB；极端大 `W` 走逐元素标量兜底。
+- 精度验收同前向；反向与前向满足伴随恒等式。
 
 ---
 

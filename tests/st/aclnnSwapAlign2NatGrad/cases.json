@@ -1,0 +1,9 @@
+{
+  "cases": [
+    {"name": "detectron2_2x4x10x10", "shape": [2, 4, 10, 10], "lambda": 2, "pad": -6.0},
+    {"name": "16ch_100x100", "shape": [1, 16, 100, 100], "lambda": 2, "pad": -6.0},
+    {"name": "64ch_50x50_lambda4", "shape": [1, 64, 50, 50], "lambda": 4, "pad": -6.0},
+    {"name": "nondivisible_pad0", "shape": [1, 4, 33, 33], "lambda": 2, "pad": 0.0},
+    {"name": "lambda1_7x9", "shape": [1, 16, 7, 9], "lambda": 1, "pad": -6.0}
+  ]
+}

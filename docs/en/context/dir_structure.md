@@ -48,12 +48,15 @@ oil-gas-ops-prospect/
 │   │   ├── fused_bias_softmax/                 #   FusedBiasSoftmax
 │   │   ├── fused_softmax_grad/                 #   FusedSoftmaxGrad
 │   │   ├── roi_align_rotated/                  #   ROIAlignRotated (forward)
-│   │   └── roi_align_rotated_grad/             #   ROIAlignRotatedGrad (backward)
+│   │   ├── roi_align_rotated_grad/             #   ROIAlignRotatedGrad (backward)
+│   │   ├── swap_align2nat/                     #   SwapAlign2Nat (forward)
+│   │   └── swap_align2nat_grad/                #   SwapAlign2NatGrad (backward)
 │   ├── pybind/                                 #   packaged as oil_gas_ops_prospect (modules exposed by operator name)
 │   │   ├── __init__.py
 │   │   ├── complex_mul.py                      #     ComplexMul Python API
 │   │   ├── fused_bias_softmax.py               #     FusedBiasSoftmax / FusedSoftmaxGrad
 │   │   ├── roi_align_rotated.py                #     ROIAlignRotated / torch reference
+│   │   ├── swap_align2nat.py                   #     SwapAlign2Nat / torch reference
 │   │   └── csrc/                               #     <op_family>/bindings.cpp → <op_family>_npu
 │   ├── pybind_extensions.py                    #   unified C++ extension definitions
 │   ├── pybind_setup.py                         #   in-place build entry
@@ -103,7 +106,8 @@ oil-gas-ops-prospect/
 │   │   ├── ophost/                             #   aggregated ophost_ut build
 │   │   ├── complex_mul/                        #   NPU precision/performance comparison tests
 │   │   ├── fused_bias_softmax/                 #   fused attention NPU precision/performance comparison
-│   │   └── roi_align_rotated/                  #   rotated ROIAlign NPU precision/perf/independent golden
+│   │   ├── roi_align_rotated/                  #   rotated ROIAlign NPU precision/perf/independent golden
+│   │   └── swap_align2nat/                     #   SwapAlign2Nat NPU precision/perf
 │   ├── composite/conv3d_custom/                #   Conv3d / conv3d CPU precision and performance baseline
 │   ├── composite/complex_addcmul/              #   complex_addcmul CPU/NPU precision and backward
 │   ├── composite/complex_index_select/         #   complex_index_select CPU/NPU precision and backward

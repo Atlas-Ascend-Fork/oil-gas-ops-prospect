@@ -34,6 +34,16 @@
       "op": "roi_align_rotated_grad",
       "name": "aclnnROIAlignRotatedGrad",
       "run": "tests/st/aclnnROIAlignRotatedGrad/run.sh"
+    },
+    {
+      "op": "swap_align2nat",
+      "name": "aclnnSwapAlign2Nat",
+      "run": "tests/st/aclnnSwapAlign2Nat/run.sh"
+    },
+    {
+      "op": "swap_align2nat_grad",
+      "name": "aclnnSwapAlign2NatGrad",
+      "run": "tests/st/aclnnSwapAlign2NatGrad/run.sh"
     }
   ],
   "npu_python": [
@@ -84,6 +94,10 @@
     {
       "op": "roi_align_rotated",
       "script": "tests/ascendc/roi_align_rotated/test_roi_align_rotated_npu.py"
+    },
+    {
+      "op": "swap_align2nat",
+      "script": "tests/ascendc/swap_align2nat/test_swap_align2nat_npu.py"
     }
   ],
   "examples": [
@@ -118,6 +132,14 @@
     {
       "op": "roi_align_rotated_grad",
       "run": "examples/aclnn/roi_align_rotated_grad/run.sh"
+    },
+    {
+      "op": "swap_align2nat",
+      "run": "examples/aclnn/swap_align2nat/run.sh"
+    },
+    {
+      "op": "swap_align2nat_grad",
+      "run": "examples/aclnn/swap_align2nat_grad/run.sh"
     }
   ]
 }

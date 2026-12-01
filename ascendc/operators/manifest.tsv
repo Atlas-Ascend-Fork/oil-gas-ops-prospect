@@ -8,3 +8,5 @@ conv3d_gelu_grad	Conv3DGeluGrad	conv3d_gelu_grad.cpp
 custom_gru_v2	CustomGRUV2	custom_gruv2.cpp
 roi_align_rotated	ROIAlignRotated	roi_align_rotated.cpp
 roi_align_rotated_grad	ROIAlignRotatedGrad	roi_align_rotated_grad.cpp
+swap_align2nat	SwapAlign2Nat	swap_align2nat.cpp
+swap_align2nat_grad	SwapAlign2NatGrad	swap_align2nat_grad.cpp

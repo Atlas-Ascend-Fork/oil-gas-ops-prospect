@@ -16,15 +16,16 @@
 /**
  * 索引/散射类算子的公共切分算法（平台无关，header-only，只依赖 <cstdint> / <limits>）。
  *
- * ROIAlignRotated(Grad) / SwapAlign2Nat(Grad) 的反向都属于“写索引型（Scatter 系）”。
- * 910B3 实测（见 SKILLS 对应的 ascendc-tiling-design/references/index/scatter.md）：
- *   - 按 index 元素空间分核会丢数据；
- *   - 标量写 GM 慢，且两个核并发写同一 64B cache line 的不同 32B sector 会丢 sector；
- *   - 正确做法是按“输出元素空间”按 64B 对齐整块分核，每个核独占连续整块，
- *     核内先在 UB 累加，再整片回写。这样同一输出元素单属主，累加无需原子且确定。
+ * ROIAlignRotated(Grad) 的反向属于“写索引型（Scatter 系）”：按输出元素空间做
+ * 64B 对齐 slab 分核，每个核独占连续整块，核内先在 UB 累加，再整片回写；同一输出
+ * 元素单属主，累加无需原子且确定。
  *
- * 本文件把上述分核算法抽成与平台无关的 FlatSlabPlan，供各算子 tiling core 与
- * ophost UT 共用。slab 以 float 元素为单位，64B 对齐即 16 个 float。
+ * SwapAlign2Nat(Grad) 采用“整行分核”：每个核独占若干完整行，核起始行偏移仍保证
+ * 64B 对齐（见 AlignedRowPlan），从而既能按行向量化，又不会让两个核写同一 64B
+ * cache line。两种分核都保证“输出元素单属主”。
+ *
+ * 本文件把分核算法抽成与平台无关的 FlatSlabPlan / AlignedRowPlan，供各算子 tiling
+ * core 与 ophost UT 共用。slab/行均以 float 元素为单位，64B 对齐即 16 个 float。
  *
  * 注意：本文件由 scripts/merge_operators.py 从 operators/_common/op_host/ 平铺
  * 拷贝到 msopgen 工程的 op_host/ 下，故 include 不写路径。
@@ -51,6 +52,83 @@ inline int64_t IndexAlignDown(int64_t v) { return (v / INDEX_ALIGN_FLOATS) * IND
 inline int64_t IndexAlignUp(int64_t v)
 {
     return ((v + INDEX_ALIGN_FLOATS - 1) / INDEX_ALIGN_FLOATS) * INDEX_ALIGN_FLOATS;
+}
+
+/** 非负整数的最大公约数；IndexRowPeriod 只用于对齐计算。 */
+inline int64_t IndexGcd(int64_t a, int64_t b)
+{
+    if (a < 0) {
+        a = -a;
+    }
+    if (b < 0) {
+        b = -b;
+    }
+    while (b != 0) {
+        const int64_t t = a % b;
+        a = b;
+        b = t;
+    }
+    return a;
+}
+
+/**
+ * 行首 64B 对齐所需的最小行数周期：period * rowLen 是 INDEX_ALIGN_FLOATS 的倍数。
+ * 例：rowLen=13 → period=16；rowLen=64 → period=1；rowLen=50 → period=8。
+ */
+inline int64_t IndexRowPeriod(int64_t rowLen)
+{
+    if (rowLen <= 0) {
+        return INDEX_ALIGN_FLOATS;
+    }
+    const int64_t g = IndexGcd(rowLen, INDEX_ALIGN_FLOATS);
+    return g <= 0 ? INDEX_ALIGN_FLOATS : INDEX_ALIGN_FLOATS / g;
+}
+
+/**
+ * 按“整行”切分元素空间的 64B 对齐分核结果。
+ *
+ * 语义：
+ *   - totalRows == 0 时 blockDim = 1、rowsPerCore = 0，kernel 直接空跑；
+ *   - rowsPerCore 是 IndexRowPeriod(rowLen) 的倍数，因此第 i 个核的起始行偏移
+ *     i * rowsPerCore * rowLen 是 64B 对齐的，核尾也在 64B 边界或张量末尾；
+ *   - 每个核负责 [i*rowsPerCore, min(totalRows, (i+1)*rowsPerCore)) 的完整行。
+ */
+struct AlignedRowPlan {
+    int64_t totalRows = 0;
+    int64_t rowsPerCore = 0;
+    uint32_t blockDim = 0;
+};
+
+inline bool ComputeAlignedRowPlan(int64_t totalRows, int64_t rowLen, uint32_t aivNum, AlignedRowPlan& plan)
+{
+    if (totalRows < 0 || rowLen <= 0) {
+        return false;
+    }
+    plan.totalRows = totalRows;
+    if (totalRows == 0) {
+        plan.rowsPerCore = 0;
+        plan.blockDim = 1U;
+        return true;
+    }
+
+    const uint32_t cores = (aivNum == 0U) ? 1U : aivNum;
+    const int64_t period = IndexRowPeriod(rowLen);
+    const int64_t desired = totalRows / static_cast<int64_t>(cores) +
+                            ((totalRows % static_cast<int64_t>(cores)) != 0 ? 1 : 0);
+    int64_t rows = (desired / period) * period + ((desired % period) != 0 ? period : 0);
+    if (rows <= 0) {
+        rows = period;
+    }
+    int64_t dim = totalRows / rows + ((totalRows % rows) != 0 ? 1 : 0);
+    if (dim <= 0) {
+        dim = 1;
+    }
+    if (dim > static_cast<int64_t>(cores)) {
+        dim = static_cast<int64_t>(cores);
+    }
+    plan.rowsPerCore = rows;
+    plan.blockDim = static_cast<uint32_t>(dim);
+    return true;
 }
 
 /** 安全乘法：任一参数为负或结果溢出时返回 false。 */

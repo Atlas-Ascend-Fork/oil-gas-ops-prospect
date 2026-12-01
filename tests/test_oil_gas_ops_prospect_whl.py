@@ -75,6 +75,11 @@ def test_oil_gas_ops_prospect_distribution_and_public_imports():
         roi_align_rotated,
         torch_roi_align_rotated,
     )
+    from oil_gas_ops_prospect.swap_align2nat import (
+        SwapAlign2Nat,
+        swap_align2nat,
+        torch_swap_align2nat,
+    )
     from oil_gas_ops_prospect.fused_bias_softmax import (
         attention_core,
         fused_bias_softmax,
@@ -96,6 +101,9 @@ def test_oil_gas_ops_prospect_distribution_and_public_imports():
     assert callable(roi_align_rotated)
     assert callable(ROIAlignRotated)
     assert callable(torch_roi_align_rotated)
+    assert callable(swap_align2nat)
+    assert callable(SwapAlign2Nat)
+    assert callable(torch_swap_align2nat)
     assert callable(complex_addcmul)
     assert callable(complex_index_select)
     assert callable(fused_bias_softmax)

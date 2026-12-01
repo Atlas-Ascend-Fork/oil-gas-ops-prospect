@@ -13,6 +13,7 @@
 - AscendC：`Conv3DGelu`，cube conv3d 与 vector tanh-GELU 融合，float32 / NCDHW。前向不保存二者之间的预激活。反向是 `Conv3DGeluGrad`：重算 conv3d，再做 GELU 反向，再做 conv3d 反向。
 - 融合注意力算子 `FusedBiasSoftmax` / `FusedSoftmaxGrad`，以及组合接口 `attention_core`。
 - AscendC：`ROIAlignRotated` / `ROIAlignRotatedGrad`，detectron2 旋转 ROIAlign，AIV-only + 64B slab 切分；提供 pybind/autograd、UT/ST/example、detectron2 CPU 独立 golden 与精度/性能报告。
+- AscendC：`SwapAlign2Nat` / `SwapAlign2NatGrad`，detectron2 TensorMask 16 点四维插值，AIV-only + 整行分核 + Gather 向量化（核边界 64B 对齐，超大 W 自动标量兜底）；提供 pybind/autograd、UT/ST/example、gradcheck/伴随恒等式与精度/性能报告。
 - 新增 Triton-Ascend 复数算子 `complex_reciprocal`（复数倒数 `1/z`，支持实虚分离入口与自定义反向）与 `complex_exp`（复数指数 `e^z`，自定义反向），替代 NPU 上走 Ai_Cpu 的 `aclnnReciprocal` / `aclnnExp`。
 - 统一 Python 包 `oil_gas_ops_prospect`：AscendC 经 `ascendc/pybind/` 暴露，Triton 暴露 `real_rfft` / `real_irfft`。
 - Triton-Ascend `interpolate`：2D/3D 线性插值；5D fp32 trilinear 按空间轴拆成批量 Cube GEMM，支持一阶 autograd、大张量分块与 CPU 回退，4D 使用原生实现。

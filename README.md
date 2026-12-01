@@ -121,7 +121,7 @@ bash tests/run_whl_tests.sh                      # 只验证已安装的 whl
 
 ## 📖 接口支持清单
 
-当前交付 9 个 AscendC 算子、8 个 Triton-Ascend 算子和 3 个 Composite-Torch 算子：
+当前交付 11 个 AscendC 算子、8 个 Triton-Ascend 算子和 3 个 Composite-Torch 算子：
 
 | 名称 / OpType | 后端 / 交付物 | 功能 | dtype / format |
 |---------------|---------------|------|----------------|
@@ -134,6 +134,8 @@ bash tests/run_whl_tests.sh                      # 只验证已安装的 whl
 | [`Conv3DGeluGrad`](ascendc/operators/conv3d_gelu_grad/) | AscendC / OPP `.run`（AIV + 内置 conv3d 反向） | 重算 conv3d，再 GELU 反向，再 conv3d 反向 | `float32` / `NCDHW` |
 | [`ROIAlignRotated`](ascendc/operators/roi_align_rotated/) | AscendC / OPP `.run`（AIV-only） | 旋转 ROIAlign：`input[N,C,H,W] + rois[K,6] -> out[K,C,PH,PW]`，双线性采样 | `float32` / `ND` |
 | [`ROIAlignRotatedGrad`](ascendc/operators/roi_align_rotated_grad/) | AscendC / OPP `.run`（AIV-only） | `ROIAlignRotated` 的反向 | `float32` / `ND` |
+| [`SwapAlign2Nat`](ascendc/operators/swap_align2nat/) | AscendC / OPP `.run`（AIV-only） | TensorMask SwapAlign2Nat：16 点四维线性插值 | `float32` / `ND` |
+| [`SwapAlign2NatGrad`](ascendc/operators/swap_align2nat_grad/) | AscendC / OPP `.run`（AIV-only） | `SwapAlign2Nat` 的反向 | `float32` / `ND` |
 | [`real_rfft`](triton-ascend/real_fft/) | Triton-Ascend / Python whl | 实数正向 FFT：`x -> (xr, xi)`，频率轴长度 `n // 2 + 1` | NPU kernel 为 `float32`，非 NPU 环境回退到 PyTorch |
 | [`real_irfft`](triton-ascend/real_fft/) | Triton-Ascend / Python whl | 从实部、虚部半谱重建实数：`(xr, xi), n -> y` | NPU kernel 为 `float32`，非 NPU 环境回退到 PyTorch |
 | [`real_rfft2`](triton-ascend/real_fft/) | Triton-Ascend / Python whl | 二维实数正向 FFT：`x -> (xr, xi)`，`dim[1]` 轴长度 `n // 2 + 1`；由 `real_rfft` 组合，无新 kernel | `float32`；非 NPU 环境回退到 PyTorch |
