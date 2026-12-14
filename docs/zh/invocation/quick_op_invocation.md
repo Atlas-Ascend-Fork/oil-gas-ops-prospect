@@ -74,6 +74,29 @@ rel = (wr - ref_wr).abs().max() / ref_wr.abs().max()
 print(f"rel_err = {rel.item():.3e}")
 ```
 
+## AscendC：交错 complex64 逐点乘
+
+`complex64_mul` 默认同样走 PyTorch；NPU 上按 `[r,i,r,i,...]` 交错存放：
+
+```python
+import os
+os.environ["OIL_GAS_OPS_COMPLEX64_MUL_IMPL"] = "ascendc"
+
+import torch
+import torch_npu  # noqa: F401
+from oil_gas_ops_prospect.complex64_mul import complex64_mul
+
+shape = (4, 1024)
+# 910B 上不要 torch.randn(..., dtype=complex64)
+u = torch.complex(torch.randn(shape, device="npu"), torch.randn(shape, device="npu"))
+v = torch.complex(torch.randn(shape, device="npu"), torch.randn(shape, device="npu"))
+w = complex64_mul(u, v)
+```
+
+`OIL_GAS_OPS_COMPLEX64_MUL_IMPL` 取值与 `complex_mul` 相同（`torch` / `ascendc` / `auto`）。验证算子确实被调用时设置 `OIL_GAS_OPS_REQUIRE_ASCENDC_COMPLEX64_MUL=1`。
+
+反向由 `complex64_mul` 的 `torch.autograd.Function` 自动调用 `Complex64MulGrad`。
+
 ## AscendC：融合注意力
 
 `fused_bias_softmax` / `fused_softmax_grad` / `attention_core` 默认同样走 PyTorch 参考实现：
@@ -254,9 +277,11 @@ y_same = conv3d(x, weight, padding="same")
 ## 与 aclnn 接口直连
 
 安装 OPP 包后，C++ 侧可直接调用 `aclnnComplexMul` / `aclnnComplexMulGrad` /
+`aclnnComplex64Mul` / `aclnnComplex64MulGrad` /
 `aclnnFusedBiasSoftmax` / `aclnnFusedSoftmaxGrad`。仓内的 pybind 封装可作参考：
 
 - [`ascendc/pybind/csrc/complex_mul/bindings.cpp`](../../../ascendc/pybind/csrc/complex_mul/bindings.cpp)
+- [`ascendc/pybind/csrc/complex64_mul/bindings.cpp`](../../../ascendc/pybind/csrc/complex64_mul/bindings.cpp)
 - [`ascendc/pybind/csrc/fused_bias_softmax/bindings.cpp`](../../../ascendc/pybind/csrc/fused_bias_softmax/bindings.cpp)
 
 编译该扩展需要的 include / library 路径见 [`ascendc/pybind_extensions.py`](../../../ascendc/pybind_extensions.py) 的 `build_extensions()`。

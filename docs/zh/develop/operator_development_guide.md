@@ -148,6 +148,7 @@ tests/ascendc/${op_name}/
 | 算子 | dtype | 阈值 | 出处 |
 |------|-------|------|------|
 | `ComplexMul` / `Grad` | fp32 | 相对误差默认 `1e-5` | `tests/ascendc/complex_mul/` |
+| `Complex64Mul` / `Grad` | complex64 | 相对误差默认 `1e-5` | `tests/ascendc/complex64_mul/` |
 | `FusedBiasSoftmax` / `FusedSoftmaxGrad` | fp32 | `max_diff ≤ 1e-5` | `tests/ascendc/fused_bias_softmax/` |
 | 同上 | bf16 | `atol=2e-2, rtol=4e-3` | 同上 |
 

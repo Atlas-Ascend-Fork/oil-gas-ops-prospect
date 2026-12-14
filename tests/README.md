@@ -149,6 +149,6 @@ examples/aclnn/<op>/                     # UT-device（C++ 两段式小 launch�
 | 项 | 入口 | 说明 |
 | --- | --- | --- |
 | whl 冒烟 | `bash build.sh --install` 或 `bash tests/run_whl_tests.sh` | `--install` 路径的第 5 步 |
-| Python 调用示例 | `python3 examples/complex_mul_example.py` 等 | 无 NPU 时走参考实现 |
+| Python 调用示例 | `python3 examples/complex_mul_example.py` / `complex64_mul_example.py` 等 | 无 NPU 时走参考实现 |
 
 精度验收模板见 [`docs/zh/develop/precision_acceptance_template.md`](../docs/zh/develop/precision_acceptance_template.md)。

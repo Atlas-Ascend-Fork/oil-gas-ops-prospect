@@ -140,6 +140,17 @@ inline ge::graphStatus InferFloatOutputs(gert::InferDataTypeContext* context, ui
     return ge::GRAPH_SUCCESS;
 }
 
+/** 将源输入 dtype 原样复制到前 outputCount 个输出（complex64 路径用）。 */
+inline ge::graphStatus InferSameDtypeOutputs(gert::InferDataTypeContext* context, uint32_t sourceInputIndex,
+                                             uint32_t outputCount)
+{
+    const auto dtype = context->GetInputDataType(sourceInputIndex);
+    for (uint32_t i = 0; i < outputCount; ++i) {
+        context->SetOutputDataType(i, dtype);
+    }
+    return ge::GRAPH_SUCCESS;
+}
+
 } // namespace OgOpsCommon
 
 namespace ops {
@@ -165,6 +176,30 @@ inline void DeclareRequiredFloatNdIo(OpDef& op, std::initializer_list<const char
     for (const char* name : outputs) {
         auto&& port = op.Output(name);
         ConfigureRequiredFloatNdPort(port);
+    }
+}
+
+/** 为单个 OpDef 端口设置 REQUIRED / complex64 / ND 属性。 */
+template <typename PortT>
+inline void ConfigureRequiredComplex64NdPort(PortT& port)
+{
+    port.ParamType(REQUIRED);
+    port.DataType({ge::DT_COMPLEX64});
+    port.Format({ge::FORMAT_ND});
+    port.UnknownShapeFormat({ge::FORMAT_ND});
+}
+
+/** 按给定顺序声明 complex64 逐元素算子的输入和输出 ABI。 */
+inline void DeclareRequiredComplex64NdIo(OpDef& op, std::initializer_list<const char*> inputs,
+                                         std::initializer_list<const char*> outputs)
+{
+    for (const char* name : inputs) {
+        auto&& port = op.Input(name);
+        ConfigureRequiredComplex64NdPort(port);
+    }
+    for (const char* name : outputs) {
+        auto&& port = op.Output(name);
+        ConfigureRequiredComplex64NdPort(port);
     }
 }
 

@@ -22,6 +22,14 @@
 | [ascendc-fused-optimize-knowledge](ascendc-fused-optimize-knowledge/SKILL.md) | 融合算子症状 → pattern |
 | [ascendc-fused-repair-guide](ascendc-fused-repair-guide/SKILL.md) | 切分 / MIX NaN / 原地空跑的最小修复 |
 
+## AscendC 逐元素 complex64
+
+对象：`Complex64Mul` / `Complex64MulGrad`。不是融合注意力。
+
+| 技能 | 何时用 |
+|---|---|
+| [ascendc-c64-copy-split](ascendc-c64-copy-split/SKILL.md) | 交错 `complex64` 连续搬、核内 16×8 拆合，替换同设备 `u * v` |
+
 未收录：`ops-direct-invoke` 新建流、卡间 Step 2、dav310 Softmax 模板、通信 / MC2。
 
-优化轮次笔记写 `extra-info/`（不提交）。Triton 改动落 `triton-ascend/`；融合核改动落 `ascendc/operators/fused_*`。
+优化轮次笔记写 `extra-info/`（不提交）。Triton 改动落 `triton-ascend/`；融合核改动落 `ascendc/operators/fused_*`；交错 complex64 改动落 `ascendc/operators/complex64_mul*`。

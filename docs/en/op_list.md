@@ -2,7 +2,7 @@
 
 English | [简体中文](../zh/op_list.md)
 
-This repository currently delivers 11 AscendC/CANN OPP operators, 8 Triton-Ascend Python operators and 3 Composite-Torch (pure PyTorch) operators. Each operator is documented with its mathematical definition, inputs/outputs and constraints; for Python / aclnn signatures see the [API List](api_list.md).
+This repository currently delivers 13 AscendC/CANN OPP operators, 8 Triton-Ascend Python operators and 3 Composite-Torch (pure PyTorch) operators. Each operator is documented with its mathematical definition, inputs/outputs and constraints; for Python / aclnn signatures see the [API List](api_list.md).
 
 ## Overview
 
@@ -10,6 +10,8 @@ This repository currently delivers 11 AscendC/CANN OPP operators, 8 Triton-Ascen
 |---------------|---------|----------------|--------|----------|----------------|---------------|
 | `ComplexMul` | AscendC | `aclnnComplexMul` / `complex_mul` | [`ascendc/operators/complex_mul/`](../../ascendc/operators/complex_mul/) | complex element-wise multiply | `float32` / `ND` | Ascend 910B |
 | `ComplexMulGrad` | AscendC | `aclnnComplexMulGrad` (the backward is driven by the autograd of `complex_mul`) | [`ascendc/operators/complex_mul_grad/`](../../ascendc/operators/complex_mul_grad/) | backward of `ComplexMul` | `float32` / `ND` | Ascend 910B |
+| `Complex64Mul` | AscendC | `aclnnComplex64Mul` / `complex64_mul` | [`ascendc/operators/complex64_mul/`](../../ascendc/operators/complex64_mul/) | interleaved `complex64` multiply, replaces `u * v` | `complex64` / `ND` | Ascend 910B |
+| `Complex64MulGrad` | AscendC | `aclnnComplex64MulGrad` (the backward is driven by the autograd of `complex64_mul`) | [`ascendc/operators/complex64_mul_grad/`](../../ascendc/operators/complex64_mul_grad/) | backward of `Complex64Mul` | `complex64` / `ND` | Ascend 910B |
 | `FusedBiasSoftmax` | AscendC | `aclnnFusedBiasSoftmax` / `fused_bias_softmax` / `fused_bias_softmax_` | [`ascendc/operators/fused_bias_softmax/`](../../ascendc/operators/fused_bias_softmax/) | `softmax(x + bias1 + bias2, -1)`; Python APIs provide out-of-place and in-place forms | `fp32` / `fp16` / `bf16` / `ND` | Ascend 910B |
 | `FusedSoftmaxGrad` | AscendC | `aclnnFusedSoftmaxGrad` / `fused_softmax_grad` / `fused_softmax_grad_` | [`ascendc/operators/fused_softmax_grad/`](../../ascendc/operators/fused_softmax_grad/) | attention softmax JVP; Python APIs provide out-of-place and in-place forms | `fp32` / `fp16` / `bf16` / `ND` | Ascend 910B |
 | `Conv3DGelu` | AscendC | `aclnnConv3dGeluCustom` / `conv3d_gelu` | [`ascendc/operators/conv3d_gelu/`](../../ascendc/operators/conv3d_gelu/) | `gelu_tanh(conv3d(x, weight, bias))` | `float32` / `NCDHW` | Ascend 910B |
@@ -110,6 +112,66 @@ g_{v_i} &= -g_{w_r} u_i + g_{w_i} u_r
 - **AIV-only**. The backward UB model uses 21 tiles (double buffering for 6 inputs and 4 outputs, plus tmp).
 - The tiling algorithm lives in `op_host/complex_mul_grad_tiling_core.h`, shares `og_elementwise_tiling.h` with the forward, and is covered by the same ophost UT.
 - C++ / aclnn can call it directly; from Python it is only triggered through `complex_mul(...).backward()`.
+
+---
+
+### Complex64Mul
+
+Element-wise multiply of interleaved `complex64`. It runs on AIV (vector). Both inputs and the output are `complex64`, and it replaces same-device `u * v`. Dynamic rank and dynamic shape are supported.
+On GM the values are stored contiguously as `[r,i,r,i,...]`. The kernel copies a whole tile into UB, splits it with a 16×8 `TransDataTo5HD`, multiplies the planar parts, and packs the product back into interleaved `complex64`.
+
+Relationship to `ComplexMul`: the formula is the same and the entry points are not. `complex_mul(ur, ui, vr, vi) -> (wr, wi)` stays the four planar `float32` tensors. This operator is `complex64_mul(u, v) -> w`. It does not change the OpType, aclnn name, or Python signature of `ComplexMul`. Use this operator when the values are already complex tensors; keep `complex_mul` when the real and imaginary parts are already split. Precision, performance, and memory are in [`tests/reports/complex64_mul_precision_perf_en.md`](../../tests/reports/complex64_mul_precision_perf_en.md).
+
+#### Mathematical Definition
+
+Inputs \(u, v \in \mathbb{C}\), output \(w = u \cdot v\), the same operation as same-device `u * v`.
+
+#### Inputs and Outputs
+
+| Direction | Name | Meaning | shape | dtype |
+|-----------|------|---------|-------|-------|
+| input | `u`, `v` | the two complex tensors | any rank, identical to each other | `complex64` / `ND` |
+| output | `w` | the product | same as `u` | `complex64` / `ND` |
+
+#### Constraints
+
+- The two inputs and the one output must share the **same shape, same dtype, `complex64`, `ND`**.
+- Inputs must be contiguous (the Python binding calls `contiguous()`).
+- **AIV-only**: cores and tiles are split by the **number of complex64 values**. Alignment across cores and inside a tile is **64 complex numbers** (one SIMD step / one 16×8 `TransDataTo5HD`), not the shared 32B = 8-float alignment.
+- The per-core UB budget is 160KB (192KB per AIV, with 32KB reserved). The forward UB model counts 7 queues + 2 planar buffers, two floats per complex (`UB_SLOT_FACTOR=18`).
+- The tiling algorithm lives in `op_host/complex64_mul_tiling_core.h` and is covered by [`tests/ut/op_host/complex64_mul/test_complex64_mul_tiling.cpp`](../../tests/ut/op_host/complex64_mul/test_complex64_mul_tiling.cpp).
+- Python uses the PyTorch reference implementation by default; this operator is called only when the tensors are on the NPU and `OIL_GAS_OPS_COMPLEX64_MUL_IMPL` is `ascendc` or `auto`.
+- Precision acceptance: relative error with a default threshold of `1e-5` (see [`tests/ascendc/complex64_mul/`](../../tests/ascendc/complex64_mul/)).
+
+There is no separate `complex64_mul_grad` function on the Python side; the backward is invoked through the `torch.autograd.Function` of `complex64_mul`, which calls `Complex64MulGrad`.
+
+---
+
+### Complex64MulGrad
+
+Backward of `Complex64Mul`. An AIV-only element-wise operator.
+
+#### Mathematical Definition
+
+For \(w = u \cdot v\) with a known \(\partial L / \partial w = g_w\):
+
+\[
+g_u = g_w \cdot \overline{v},\qquad g_v = g_w \cdot \overline{u}
+\]
+
+#### Inputs and Outputs
+
+| Direction | Name | Meaning | shape | dtype |
+|-----------|------|---------|-------|-------|
+| input | `gw`, `u`, `v` | \(\partial L / \partial w\) and the forward inputs | identical to each other | `complex64` / `ND` |
+| output | `gu`, `gv` | \(\partial L / \partial u\) and \(\partial L / \partial v\) | same as `gw` | `complex64` / `ND` |
+
+#### Constraints
+
+- The three inputs and two outputs must share the **same shape, same dtype, `complex64`, `ND`**.
+- **AIV-only**. The backward UB model counts 9 queues + 3 planar buffers + 1 pack-back slot (`UB_SLOT_FACTOR=26`), so one tile is shorter than the forward. `gu` and `gv` are two independent outputs, each allocated with the input shape.
+- The tiling algorithm lives in `op_host/complex64_mul_grad_tiling_core.h`, shares `og_elementwise_tiling.h` with the forward, and is covered by [`tests/ut/op_host/complex64_mul_grad/test_complex64_mul_grad_tiling.cpp`](../../tests/ut/op_host/complex64_mul_grad/test_complex64_mul_grad_tiling.cpp).
+- C++ / aclnn can call it directly; from Python it is only triggered through `complex64_mul(...).backward()`.
 
 ---
 

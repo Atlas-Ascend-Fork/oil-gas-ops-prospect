@@ -74,6 +74,29 @@ rel = (wr - ref_wr).abs().max() / ref_wr.abs().max()
 print(f"rel_err = {rel.item():.3e}")
 ```
 
+## AscendC: Interleaved complex64 Element-Wise Multiply
+
+`complex64_mul` also uses the PyTorch reference implementation by default. On the NPU the values are stored interleaved as `[r,i,r,i,...]`:
+
+```python
+import os
+os.environ["OIL_GAS_OPS_COMPLEX64_MUL_IMPL"] = "ascendc"
+
+import torch
+import torch_npu  # noqa: F401
+from oil_gas_ops_prospect.complex64_mul import complex64_mul
+
+shape = (4, 1024)
+# On 910B do not use torch.randn(..., dtype=complex64)
+u = torch.complex(torch.randn(shape, device="npu"), torch.randn(shape, device="npu"))
+v = torch.complex(torch.randn(shape, device="npu"), torch.randn(shape, device="npu"))
+w = complex64_mul(u, v)
+```
+
+`OIL_GAS_OPS_COMPLEX64_MUL_IMPL` takes the same values as `complex_mul` (`torch` / `ascendc` / `auto`). Set `OIL_GAS_OPS_REQUIRE_ASCENDC_COMPLEX64_MUL=1` to verify that the custom operator is actually invoked.
+
+The backward is invoked automatically by the `torch.autograd.Function` of `complex64_mul`, which calls `Complex64MulGrad`.
+
 ## AscendC: Fused Attention
 
 `fused_bias_softmax` / `fused_softmax_grad` / `attention_core` also use the PyTorch reference implementation by default:
@@ -254,9 +277,11 @@ Behavior:
 ## Calling the aclnn APIs Directly
 
 With the OPP package installed, C++ code can call `aclnnComplexMul` / `aclnnComplexMulGrad` /
+`aclnnComplex64Mul` / `aclnnComplex64MulGrad` /
 `aclnnFusedBiasSoftmax` / `aclnnFusedSoftmaxGrad` directly. The in-repo pybind wrappers serve as a reference:
 
 - [`ascendc/pybind/csrc/complex_mul/bindings.cpp`](../../../ascendc/pybind/csrc/complex_mul/bindings.cpp)
+- [`ascendc/pybind/csrc/complex64_mul/bindings.cpp`](../../../ascendc/pybind/csrc/complex64_mul/bindings.cpp)
 - [`ascendc/pybind/csrc/fused_bias_softmax/bindings.cpp`](../../../ascendc/pybind/csrc/fused_bias_softmax/bindings.cpp)
 
 The include / library paths needed to build that extension are in `build_extensions()` of [`ascendc/pybind_extensions.py`](../../../ascendc/pybind_extensions.py).

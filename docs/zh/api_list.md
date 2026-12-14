@@ -7,6 +7,7 @@
 ```text
 oil_gas_ops_prospect
 ├── complex_mul           # complex_mul, torch_complex_mul, torch_complex_mul_grad
+├── complex64_mul         # complex64_mul, torch_complex64_mul, torch_complex64_mul_grad
 ├── fused_bias_softmax    # fused_bias_softmax, fused_softmax_grad, attention_core, torch_*
 ├── conv3d_gelu           # conv3d_gelu
 ├── custom_gru_v2         # custom_gru_v2, CustomGRU
@@ -68,6 +69,47 @@ def torch_complex_mul_grad(
 ```
 
 公式与约束同[算子列表 · ComplexMul / ComplexMulGrad](op_list.md#complexmul)。二者都不走 NPU 自定义算子。
+
+---
+
+## `oil_gas_ops_prospect.complex64_mul`
+
+### `complex64_mul`
+
+```python
+from oil_gas_ops_prospect.complex64_mul import complex64_mul
+
+def complex64_mul(
+    u: torch.Tensor,
+    v: torch.Tensor,
+) -> torch.Tensor
+```
+
+交错 `complex64` 逐点乘 \(u \cdot v \rightarrow w\)。`torch.autograd.Function` 封装，反向由 OPP 算子 `Complex64MulGrad` 承担；Python **没有** 单独的 `complex64_mul_grad` 公开函数。
+
+| 参数 | 类型 | 说明 |
+|------|------|------|
+| `u`, `v` | `torch.Tensor` | 两个复数张量。AscendC 路径要求 `complex64`、同 shape、连续 |
+
+返回 `w`，shape / dtype 与输入相同。
+
+**实现选择**：默认走 PyTorch 参考实现。只有在张量位于 NPU 且 `OIL_GAS_OPS_COMPLEX64_MUL_IMPL` 设为 `ascendc` 或 `auto` 时才调用 AscendC 融合算子。调用失败时默认静默回退到 PyTorch，除非设置了 `OIL_GAS_OPS_REQUIRE_ASCENDC_COMPLEX64_MUL=1`。`IMPL=ascendc` 且张量不在 NPU、同时要求自定义算子时抛 `RuntimeError`。
+
+910B 上不要直接 `torch.randn(..., dtype=torch.complex64)`（`aclnnInplaceNormal` 不支持）；拆成两路 float 再 `torch.complex`。
+
+### 参考实现
+
+同模块另导出两个纯 PyTorch 函数，供对拍与 CPU 测试：
+
+```python
+def torch_complex64_mul(u: torch.Tensor, v: torch.Tensor) -> torch.Tensor
+
+def torch_complex64_mul_grad(
+    gw: torch.Tensor, u: torch.Tensor, v: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor]
+```
+
+公式与约束同[算子列表 · Complex64Mul / Complex64MulGrad](op_list.md#complex64mul)。二者都不走 NPU 自定义算子。
 
 ---
 
@@ -708,6 +750,8 @@ TensorMask `SwapAlign2Nat`。`x [N,C,H,W]` 且 `C` 为完全平方数；返回
 |------|--------|--------------|------|
 | `aclnnComplexMul` / `aclnnComplexMulGetWorkspaceSize` | `ComplexMul` | `ur, ui, vr, vi → wr, wi` | 全部 `float32` / `ND`，同 shape |
 | `aclnnComplexMulGrad` / `aclnnComplexMulGradGetWorkspaceSize` | `ComplexMulGrad` | `gwr, gwi, ur, ui, vr, vi → gur, gui, gvr, gvi` | 全部 `float32` / `ND`，同 shape |
+| `aclnnComplex64Mul` / `aclnnComplex64MulGetWorkspaceSize` | `Complex64Mul` | `u, v → w` | 全部 `complex64` / `ND`，同 shape |
+| `aclnnComplex64MulGrad` / `aclnnComplex64MulGradGetWorkspaceSize` | `Complex64MulGrad` | `gw, u, v → gu, gv` | 全部 `complex64` / `ND`，同 shape；`gu`、`gv` 为两个独立输出 |
 | `aclnnFusedBiasSoftmax` / `aclnnFusedBiasSoftmaxGetWorkspaceSize` | `FusedBiasSoftmax` | `x, bias1, bias2 → y` | `bias1`/`bias2` 可为 `nullptr`；`y` 可与 `x` 别名 |
 | `aclnnFusedSoftmaxGrad` / `aclnnFusedSoftmaxGradGetWorkspaceSize` | `FusedSoftmaxGrad` | `probs, gradOutput, values → out` | `out` 可与 `probs` 别名 |
 | `aclnnConv3dGeluCustom` / `aclnnConv3dGeluCustomGetWorkspaceSize` | `Conv3DGelu` | `x, weight, bias, stride, padding, dilation, groups → y` | 输入输出为 `float32` / `NCDHW`；`bias` 可为空 |
@@ -733,6 +777,8 @@ Triton 算子没有 aclnn 入口。
 |----------|------|------|------|
 | `OIL_GAS_OPS_COMPLEX_MUL_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `complex_mul` 的实现选择 |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_COMPLEX_MUL` | `0` / `1` | `0` | 置 `1` 时禁止回退到 PyTorch，AscendC 调用失败直接抛异常 |
+| `OIL_GAS_OPS_COMPLEX64_MUL_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `complex64_mul` 的实现选择 |
+| `OIL_GAS_OPS_REQUIRE_ASCENDC_COMPLEX64_MUL` | `0` / `1` | `0` | 置 `1` 时禁止回退到 PyTorch，AscendC 调用失败直接抛异常 |
 | `OIL_GAS_OPS_FUSED_BIAS_SOFTMAX_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `fused_bias_softmax` / `fused_bias_softmax_` / `fused_softmax_grad` / `fused_softmax_grad_` / `attention_core` 的实现选择 |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_FUSED_BIAS_SOFTMAX` | `0` / `1` | `0` | 置 `1` 时禁止回退到 PyTorch，AscendC 调用失败直接抛异常 |
 | `OIL_GAS_OPS_CONV3D_GELU_IMPL` | `torch` / `ascendc` / `auto` | `auto` | `conv3d_gelu` 的实现选择。`auto` 在 NPU 上走融合算子 |

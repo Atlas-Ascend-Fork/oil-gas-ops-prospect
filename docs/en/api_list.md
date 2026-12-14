@@ -7,6 +7,7 @@ All public APIs are exposed by the Python package `oil_gas_ops_prospect`. That d
 ```text
 oil_gas_ops_prospect
 ├── complex_mul           # complex_mul, torch_complex_mul, torch_complex_mul_grad
+├── complex64_mul         # complex64_mul, torch_complex64_mul, torch_complex64_mul_grad
 ├── fused_bias_softmax    # fused_bias_softmax, fused_softmax_grad, attention_core, torch_*
 ├── conv3d_gelu           # conv3d_gelu
 ├── custom_gru_v2         # custom_gru_v2, CustomGRU
@@ -68,6 +69,47 @@ def torch_complex_mul_grad(
 ```
 
 The formulas and constraints are those of [Operator List · ComplexMul / ComplexMulGrad](op_list.md#complexmul). Neither uses the NPU custom operator.
+
+---
+
+## `oil_gas_ops_prospect.complex64_mul`
+
+### `complex64_mul`
+
+```python
+from oil_gas_ops_prospect.complex64_mul import complex64_mul
+
+def complex64_mul(
+    u: torch.Tensor,
+    v: torch.Tensor,
+) -> torch.Tensor
+```
+
+Interleaved `complex64` element-wise multiply \(u \cdot v \rightarrow w\). It is wrapped in a `torch.autograd.Function` whose backward is carried by the OPP operator `Complex64MulGrad`; there is **no** separate public `complex64_mul_grad` function in Python.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `u`, `v` | `torch.Tensor` | the two complex tensors. The AscendC path requires `complex64`, identical shapes and contiguous memory |
+
+Returns `w` with the same shape and dtype as the inputs.
+
+**Implementation selection**: the PyTorch reference implementation is used by default. The AscendC fused operator is called only when the tensors are on the NPU and `OIL_GAS_OPS_COMPLEX64_MUL_IMPL` is set to `ascendc` or `auto`. On failure it silently falls back to PyTorch unless `OIL_GAS_OPS_REQUIRE_ASCENDC_COMPLEX64_MUL=1` is set. With `IMPL=ascendc`, tensors not on the NPU and the custom operator being required raises `RuntimeError`.
+
+On 910B do not call `torch.randn(..., dtype=torch.complex64)` directly (`aclnnInplaceNormal` does not support it). Draw two float tensors and combine them with `torch.complex`.
+
+This is not a dtype overload of `complex_mul`. See [Operator List · Complex64Mul](op_list.md#complex64mul).
+
+### Reference Implementations
+
+```python
+def torch_complex64_mul(u: torch.Tensor, v: torch.Tensor) -> torch.Tensor
+
+def torch_complex64_mul_grad(
+    gw: torch.Tensor, u: torch.Tensor, v: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor]
+```
+
+The formulas and constraints are those of [Operator List · Complex64Mul / Complex64MulGrad](op_list.md#complex64mul). Neither uses the NPU custom operator.
 
 ---
 
@@ -708,6 +750,8 @@ Once the OPP `.run` package is installed, the CANN side uses the standard two-ph
 |-----|--------|--------------------|-------|
 | `aclnnComplexMul` / `aclnnComplexMulGetWorkspaceSize` | `ComplexMul` | `ur, ui, vr, vi → wr, wi` | all `float32` / `ND`, identical shapes |
 | `aclnnComplexMulGrad` / `aclnnComplexMulGradGetWorkspaceSize` | `ComplexMulGrad` | `gwr, gwi, ur, ui, vr, vi → gur, gui, gvr, gvi` | all `float32` / `ND`, identical shapes |
+| `aclnnComplex64Mul` / `aclnnComplex64MulGetWorkspaceSize` | `Complex64Mul` | `u, v → w` | all `complex64` / `ND`, identical shapes |
+| `aclnnComplex64MulGrad` / `aclnnComplex64MulGradGetWorkspaceSize` | `Complex64MulGrad` | `gw, u, v → gu, gv` | all `complex64` / `ND`, identical shapes; `gu` and `gv` are independent outputs |
 | `aclnnFusedBiasSoftmax` / `aclnnFusedBiasSoftmaxGetWorkspaceSize` | `FusedBiasSoftmax` | `x, bias1, bias2 → y` | `bias1`/`bias2` may be `nullptr`; `y` may alias `x` |
 | `aclnnFusedSoftmaxGrad` / `aclnnFusedSoftmaxGradGetWorkspaceSize` | `FusedSoftmaxGrad` | `probs, gradOutput, values → out` | `out` may alias `probs` |
 | `aclnnConv3dGeluCustom` / `aclnnConv3dGeluCustomGetWorkspaceSize` | `Conv3DGelu` | `x, weight, bias, stride, padding, dilation, groups → y` | inputs and output are `float32` / `NCDHW`; `bias` may be empty |
@@ -733,6 +777,8 @@ Custom environment variables all use the `OIL_GAS_OPS_` prefix.
 |----------------------|--------|---------|-------------|
 | `OIL_GAS_OPS_COMPLEX_MUL_IMPL` | `torch` / `ascendc` / `auto` | `torch` | implementation selection for `complex_mul` |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_COMPLEX_MUL` | `0` / `1` | `0` | set to `1` to forbid the PyTorch fallback and raise on an AscendC failure |
+| `OIL_GAS_OPS_COMPLEX64_MUL_IMPL` | `torch` / `ascendc` / `auto` | `torch` | implementation selection for `complex64_mul` |
+| `OIL_GAS_OPS_REQUIRE_ASCENDC_COMPLEX64_MUL` | `0` / `1` | `0` | set to `1` to forbid the PyTorch fallback and raise on an AscendC failure |
 | `OIL_GAS_OPS_FUSED_BIAS_SOFTMAX_IMPL` | `torch` / `ascendc` / `auto` | `torch` | implementation selection for `fused_bias_softmax` / `fused_bias_softmax_` / `fused_softmax_grad` / `fused_softmax_grad_` / `attention_core` |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_FUSED_BIAS_SOFTMAX` | `0` / `1` | `0` | set to `1` to forbid the PyTorch fallback and raise on an AscendC failure |
 | `OIL_GAS_OPS_CONV3D_GELU_IMPL` | `torch` / `ascendc` / `auto` | `auto` | implementation selection for `conv3d_gelu`. `auto` uses the fused operator on NPU |

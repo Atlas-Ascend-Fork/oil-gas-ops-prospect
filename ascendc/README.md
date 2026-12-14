@@ -65,6 +65,8 @@ C++ 测试放在仓库根 `tests/ut`、`tests/st`；样例在 `examples/aclnn/`�
 |----------|----------|
 | `tests/ut/op_host/complex_mul/test_complex_mul_tiling.cpp` | 前向 `*_tiling_core.h`：UB 预算、32B 对齐、小 tensor 收缩、退化输入、核间覆盖性不变量 |
 | `tests/ut/op_host/complex_mul_grad/test_complex_mul_grad_tiling.cpp` | 反向 UB 份数（21）与单拍更短 |
+| `tests/ut/op_host/complex64_mul/test_complex64_mul_tiling.cpp` | 交错 complex64：160KB 预算、对齐 64 复数、代表 shape |
+| `tests/ut/op_host/complex64_mul_grad/test_complex64_mul_grad_tiling.cpp` | 反向 `UB_SLOT_FACTOR=26`、单拍短于前向 |
 | `tests/ut/op_host/fused_bias_softmax/test_fused_bias_softmax_tiling.cpp` | 对齐 padding、bias 广播/全尺寸 UB 预算、非法输入拒绝 |
 | `tests/ut/op_host/fused_softmax_grad/test_fused_softmax_grad_tiling.cpp` | MIX/VEC 路径分发、V plane 驻留上限、`Q≠S` |
 | `tests/ut/op_host/roi_align_rotated/`、`tests/ut/op_host/roi_align_rotated_grad/` | 64B slab 覆盖性、K=0、aivNum=0、属性/溢出 |
@@ -89,7 +91,7 @@ bash build.sh clean
 bash build.sh list-ops
 ```
 
-`--ops` 支持空格分隔或逗号；当前 manifest 包含 11 个算子：`complex_mul`、`complex_mul_grad`、`fused_bias_softmax`、`fused_softmax_grad`、`conv3d_gelu`、`conv3d_gelu_grad`、`custom_gru_v2`、`roi_align_rotated`、`roi_align_rotated_grad`、`swap_align2nat`、`swap_align2nat_grad`。
+`--ops` 支持空格分隔或逗号；当前 manifest 包含 13 个算子：`complex_mul`、`complex_mul_grad`、`complex64_mul`、`complex64_mul_grad`、`fused_bias_softmax`、`fused_softmax_grad`、`conv3d_gelu`、`conv3d_gelu_grad`、`custom_gru_v2`、`roi_align_rotated`、`roi_align_rotated_grad`、`swap_align2nat`、`swap_align2nat_grad`。
 
 等价的 Python 入口：
 

@@ -195,15 +195,20 @@ class Statuses:
     aot: str = NA
     st_cm: str = NA
     st_cmg: str = NA
+    st_c64: str = NA
+    st_c64g: str = NA
     st_fwd: str = NA
     st_bwd: str = NA
     st_gelu: str = NA
     ex_cm: str = NA
     ex_cmg: str = NA
+    ex_c64: str = NA
+    ex_c64g: str = NA
     ex_fwd: str = NA
     ex_bwd: str = NA
     ex_gelu: str = NA
     prec_cm: str = NA
+    prec_c64: str = NA
     prec_fused: str = NA
     prec_conv3d: str = NA
     prec_crecip: str = NA
@@ -214,6 +219,7 @@ class Statuses:
     prec_caddcmul: str = NA
     prec_cidxsel: str = NA
     perf_cm: str = NA
+    perf_c64: str = NA
     perf_fused: str = NA
     perf_conv3d: str = NA
     perf_crecip: str = NA
@@ -236,6 +242,9 @@ class PerfSummary:
     """按算子归类后的 [perf] 行，以及派生出的加速比文案。"""
 
     cm_rows: list[PerfRow] = field(default_factory=list)
+    c64_rows: list[PerfRow] = field(default_factory=list)
+    c64_fwd: list[PerfRow] = field(default_factory=list)
+    c64_bwd: list[PerfRow] = field(default_factory=list)
     cm_fwd: list[PerfRow] = field(default_factory=list)
     cm_bwd: list[PerfRow] = field(default_factory=list)
     fused_fwd: list[PerfRow] = field(default_factory=list)
@@ -271,15 +280,20 @@ def collect_statuses(jobs: dict[str, dict]) -> Statuses:
         aot=job_status(jobs, "triton_aot"),
         st_cm=job_status(jobs, "aclnnComplexMul"),
         st_cmg=job_status(jobs, "aclnnComplexMulGrad"),
+        st_c64=job_status(jobs, "aclnnComplex64Mul"),
+        st_c64g=job_status(jobs, "aclnnComplex64MulGrad"),
         st_fwd=job_status(jobs, "aclnnFusedBiasSoftmax"),
         st_bwd=job_status(jobs, "aclnnFusedSoftmaxGrad"),
         ex_cm=job_status(jobs, "example_complex_mul"),
         ex_cmg=job_status(jobs, "example_complex_mul_grad"),
+        ex_c64=job_status(jobs, "example_complex64_mul"),
+        ex_c64g=job_status(jobs, "example_complex64_mul_grad"),
         ex_fwd=job_status(jobs, "example_fused_bias_softmax"),
         ex_bwd=job_status(jobs, "example_fused_softmax_grad"),
         ex_gelu=job_status(jobs, "example_conv3d_gelu"),
         st_gelu=job_status(jobs, "aclnnConv3dGeluCustom"),
         prec_cm=job_status(jobs, "complex_mul_precision"),
+        prec_c64=job_status(jobs, "complex64_mul_precision"),
         prec_fused=job_status(jobs, "fused_bias_softmax_precision"),
         prec_conv3d=job_status(jobs, "conv3d_custom_precision"),
         prec_crecip=job_status(jobs, "complex_reciprocal_precision"),
@@ -290,6 +304,7 @@ def collect_statuses(jobs: dict[str, dict]) -> Statuses:
         prec_caddcmul=job_status(jobs, "complex_addcmul_precision"),
         prec_cidxsel=job_status(jobs, "complex_index_select_precision"),
         perf_cm=job_status(jobs, "complex_mul_perf"),
+        perf_c64=job_status(jobs, "complex64_mul_perf"),
         perf_fused=job_status(jobs, "fused_bias_softmax_perf"),
         perf_conv3d=job_status(jobs, "conv3d_custom_perf"),
         perf_crecip=job_status(jobs, "complex_reciprocal_perf"),
@@ -322,6 +337,7 @@ def fft_metric_text(fft_rows: list[PerfRow]) -> str:
 
 def collect_perf(jobs: dict[str, dict]) -> PerfSummary:
     cm_rows = parse_perf_rows(job_log(jobs, "complex_mul_perf"))
+    c64_rows = parse_perf_rows(job_log(jobs, "complex64_mul_perf"))
     fused_rows = parse_perf_rows(job_log(jobs, "fused_bias_softmax_perf"))
     fft_rows = parse_perf_rows(job_log(jobs, "fft_npu_perf"))
     conv3d_rows = parse_perf_rows(job_log(jobs, "conv3d_custom_perf"))
@@ -339,6 +355,9 @@ def collect_perf(jobs: dict[str, dict]) -> PerfSummary:
         cm_rows=cm_rows,
         cm_fwd=[r for r in cm_rows if r[0].startswith("fwd ")],
         cm_bwd=[r for r in cm_rows if r[0].startswith("bwd ")],
+        c64_rows=c64_rows,
+        c64_fwd=[r for r in c64_rows if r[0].startswith("fwd ")],
+        c64_bwd=[r for r in c64_rows if r[0].startswith("bwd ")],
         fused_fwd=fused_fwd,
         fused_bwd=fused_bwd,
         fused_fp32=[r for r in fused_fwd if "fp32" in r[0]],
@@ -391,6 +410,24 @@ def build_features(st: Statuses) -> list[tuple[str, str, str, str, str, str, str
             combine(st.st_cmg, st.ex_cmg),
             st.prec_cm,
             st.perf_cm,
+            st.ophost,
+            st.install,
+        ),
+        (
+            "Complex64Mul",
+            combine(st.ophost, st.st_c64, st.ex_c64, st.prec_c64, st.perf_c64),
+            combine(st.st_c64, st.ex_c64),
+            st.prec_c64,
+            st.perf_c64,
+            st.ophost,
+            st.install,
+        ),
+        (
+            "Complex64MulGrad",
+            combine(st.ophost, st.st_c64g, st.ex_c64g, st.prec_c64, st.perf_c64),
+            combine(st.st_c64g, st.ex_c64g),
+            st.prec_c64,
+            st.perf_c64,
             st.ophost,
             st.install,
         ),
@@ -524,6 +561,21 @@ def build_cases(st: Statuses) -> list[tuple[str, str, str]]:
             "反向 tile 小于前向、代表 shape 填满、退化输入；梯度与 autograd / 闭式解一致",
         ),
         (
+            "Complex64Mul 切分与约束",
+            st.ophost,
+            "按 complex64 个数切分；对齐 64 个复数；160KB 单核预算；空张量与退化输入",
+        ),
+        (
+            "Complex64Mul 前反向精度",
+            st.prec_c64,
+            "复数进、复数出，对拍同设备 `u * v`：空张量、非对齐、一拍边界和 `(1,1,192,320,320)`，相对误差阈值 `1e-5`",
+        ),
+        (
+            "Complex64MulGrad 切分与梯度",
+            combine(st.ophost, st.st_c64g, st.prec_c64),
+            "反向替换 `gw * conj(v)`、`gw * conj(u)`；梯度与 autograd 一致",
+        ),
+        (
             "FusedBiasSoftmax 切分与约束",
             st.ophost,
             "双 bias 广播、无 bias、非对齐宽、满尺寸 bias1、非法输入拒绝、dtype 对应 tiling key",
@@ -641,7 +693,7 @@ def build_cases(st: Statuses) -> list[tuple[str, str, str]]:
         (
             "公开接口冒烟",
             st.api,
-            "`complex_mul` / `fused_bias_softmax` / `fused_softmax_grad` / `conv3d_gelu` / `real_rfft` / `real_irfft` / `complex_addcmul` / `complex_index_select` 可导入；"
+            "`complex_mul` / `complex64_mul` / `fused_bias_softmax` / `fused_softmax_grad` / `conv3d_gelu` / `real_rfft` / `real_irfft` / `complex_addcmul` / `complex_index_select` 可导入；"
             "CPU 回退前反向可跑通",
         ),
         (
@@ -691,29 +743,31 @@ def section_overview(cmd: str, ok: bool, rate: str) -> list[str]:
         "| 1 | ComplexMul | 复数逐点乘：`(ur, ui), (vr, vi) → (wr, wi)`，`float32` / `ND`，全部张量同 shape |",
         "| 2 | ComplexMulGrad | `ComplexMul` 的反向：由 `gwr, gwi` 与前向输入得到 `gur, gui, gvr, gvi`，"
         "`float32` / `ND` |",
-        "| 3 | FusedBiasSoftmax | `y = softmax(x + bias1 + bias2, -1)`，`bias1`/`bias2` 可选，"
+        "| 3 | Complex64Mul | 交错 `complex64` 逐点乘：`u * v → w`，AIV，替换同设备复数乘法，不改四路 float `ComplexMul` |",
+        "| 4 | Complex64MulGrad | `Complex64Mul` 的反向：`gu = gw * conj(v)`，`gv = gw * conj(u)` |",
+        "| 5 | FusedBiasSoftmax | `y = softmax(x + bias1 + bias2, -1)`，`bias1`/`bias2` 可选，"
         "连续输入成功进入 NPU 融合路径时原地写回 `x`，支持 `fp32` / `fp16` / `bf16` |",
-        "| 4 | FusedSoftmaxGrad | 注意力 softmax JVP：`g = go @ V^T`，连续 `probs` 成功进入 NPU 融合路径时原地覆写，支持 `Q≠S`，"
+        "| 6 | FusedSoftmaxGrad | 注意力 softmax JVP：`g = go @ V^T`，连续 `probs` 成功进入 NPU 融合路径时原地覆写，支持 `Q≠S`，"
         "`fp32` / `fp16` / `bf16` |",
-        '| 5 | real_rfft | 实数正向 FFT：`x → (xr, xi)`，`norm="ortho"`，频率轴长度为 `n//2+1` |',
-        '| 6 | real_irfft | 由半谱实部、虚部重建实数：`(xr, xi), n → y`，`norm="ortho"` |',
-        "| 7 | Conv3d / conv3d | 纯 PyTorch 组合兼容实现：数值 padding、stride、dilation 支持 int / 3 元组，"
+        '| 7 | real_rfft | 实数正向 FFT：`x → (xr, xi)`，`norm="ortho"`，频率轴长度为 `n//2+1` |',
+        '| 8 | real_irfft | 由半谱实部、虚部重建实数：`(xr, xi), n → y`，`norm="ortho"` |',
+        "| 9 | Conv3d / conv3d | 纯 PyTorch 组合兼容实现：数值 padding、stride、dilation 支持 int / 3 元组，"
         "groups 为 int，字符串 padding 不受支持；模块支持 zeros / reflect / replicate / circular，构造器无 device/dtype 关键字；"
         "dtype 以底层 PyTorch 后端支持且本仓实测为准，state_dict key 互通 |",
-        "| 8 | complex_reciprocal | complex64 倒数 `1/z`（stable / naive 双路径、实虚分离入口、"
+        "| 10 | complex_reciprocal | complex64 倒数 `1/z`（stable / naive 双路径、实虚分离入口、"
         "自定义反向），替代 NPU 上走 Ai_Cpu 的 `aclnnReciprocal` |",
-        "| 9 | complex_exp | complex64 指数 `e^z`（`e^a·(cos b + i·sin b)`，自定义反向），"
+        "| 11 | complex_exp | complex64 指数 `e^z`（`e^a·(cos b + i·sin b)`，自定义反向），"
         "替代 NPU 上走 Ai_Cpu 的 `aclnnExp`；数值语义对齐 `cexpf` |",
-        "| 10 | interpolate | 2D/3D 线性插值；5D fp32 trilinear 按空间轴拆成批量 Cube GEMM，"
+        "| 12 | interpolate | 2D/3D 线性插值；5D fp32 trilinear 按空间轴拆成批量 Cube GEMM，"
         "支持一阶 autograd、大张量分块与 CPU 回退，4D 使用原生实现 |",
-        "| 11 | Conv3DGelu | `gelu_tanh(conv3d(x, weight, bias))`，`float32` / `NCDHW`，`groups=1`；"
+        "| 13 | Conv3DGelu | `gelu_tanh(conv3d(x, weight, bias))`，`float32` / `NCDHW`，`groups=1`；"
         "1×1 直写，其余形状按一个输出平面切，反向不保存预激活 |",
-        "| 12 | complex_addcmul | 复数三输入逐元素 `input + value*t1*t2`（纯 PyTorch 组合，"
+        "| 14 | complex_addcmul | 复数三输入逐元素 `input + value*t1*t2`（纯 PyTorch 组合，"
         "复数乘委托 `ComplexMul`），规避 NPU 上 `torch.addcmul` 缺复数 dtype；"
         "支持广播、实数/复数 `value` 与 autograd |",
-        "| 13 | spectral_mlp | 频域低秩门控两层 MLP：输入 rFFT 后的实虚分离频谱，两层小矩阵乘 + 逐模数门控 + "
+        "| 15 | spectral_mlp | 频域低秩门控两层 MLP：输入 rFFT 后的实虚分离频谱，两层小矩阵乘 + 逐模数门控 + "
         "偏置 + GELU 融合为单 kernel，层间激活不落 GM；支持一阶 autograd 与 CPU 回退 |",
-        "| 14 | complex_index_select | 复数版 `torch.index_select`（纯 PyTorch 组合）："
+        "| 16 | complex_index_select | 复数版 `torch.index_select`（纯 PyTorch 组合）："
         "补齐 NPU 反向 `aclnnIndexAdd` 缺复数 dtype 的报错，前向绕开 complex64 的 AiCPU 慢路径"
         "（flat 路径带宽与 float32 基线一致，末轴 / 1-D / 非连续走 real/imag 路径）；"
         "支持 `int32` / `int64` 索引、重复索引累加与一阶 autograd |",
@@ -892,6 +946,9 @@ def section_perf(st: Statuses, perf: PerfSummary, date: str) -> list[str]:
         "| 算子微基准 | 不涉及 | ComplexMul / ComplexMulGrad | 同设备逐元素 `wr=ur*vr-ui*vi` 等 | "
         f"前向 {speedup_span(perf.cm_fwd)}，反向 {speedup_span(perf.cm_bwd)} | "
         f"Atlas A2 + CANN 9.0.0 | {cell(st.perf_cm)} | 无 |",
+        "| 算子微基准 | 不涉及 | Complex64Mul / Complex64MulGrad | 同设备复数 `u * v` 与 `gw * conj(v)`、`gw * conj(u)` | "
+        f"前向 {speedup_span(perf.c64_fwd)}，反向 {speedup_span(perf.c64_bwd)} | "
+        f"Atlas A2 + CANN 9.0.0 | {cell(st.perf_c64)} | 不替换四路 float ComplexMul |",
         "| 算子微基准 | 不涉及 | FusedBiasSoftmax | 同设备 `softmax(x+bias1+bias2,-1)`（fp32 累加） | "
         f"bf16 {speedup_span(perf.fused_bf16)}，小 fp32 {speedup_span(perf.fused_fp32)} | "
         f"Atlas A2 + CANN 9.0.0 | {cell(st.perf_fused)} | 无 |",
@@ -980,6 +1037,9 @@ def section_perf_tables(perf: PerfSummary) -> list[str]:
         "ComplexMul / ComplexMulGrad（相对同设备逐元素公式）", perf.cm_rows
     )
     lines += perf_md_table(
+        "Complex64Mul / Complex64MulGrad（相对同设备 `u * v`）", perf.c64_rows
+    )
+    lines += perf_md_table(
         "FusedBiasSoftmax（相对同设备 fp32 `softmax`）", perf.fused_fwd
     )
     lines += perf_md_table(
@@ -1043,7 +1103,7 @@ def section_compat(st: Statuses, env: dict[str, str], has_npu: bool) -> list[str
 def section_coverage(st: Statuses, cases: list[tuple[str, str, str]]) -> list[str]:
     feature_cases = cases[:-2]
     feature_pass = sum(1 for c in feature_cases if c[1] == PASS)
-    perf_parts = (st.perf_cm, st.perf_fused, st.fft_p, st.perf_gelu, st.perf_interp)
+    perf_parts = (st.perf_cm, st.perf_c64, st.perf_fused, st.fft_p, st.perf_gelu, st.perf_interp)
     perf_all = combine(*perf_parts)
     n_perf = len(perf_parts)
     rel_all = combine(st.ophost, st.prec_fused, st.api, st.prec_fused)

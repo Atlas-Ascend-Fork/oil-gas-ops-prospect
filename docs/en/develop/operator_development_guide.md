@@ -148,6 +148,7 @@ The precision standard is the [Accuracy Evaluation Standard for Open-Source Ecos
 | Operator | dtype | Threshold | Source |
 |----------|-------|-----------|--------|
 | `ComplexMul` / `Grad` | fp32 | relative error, default `1e-5` | `tests/ascendc/complex_mul/` |
+| `Complex64Mul` / `Grad` | complex64 | relative error, default `1e-5` | `tests/ascendc/complex64_mul/` |
 | `FusedBiasSoftmax` / `FusedSoftmaxGrad` | fp32 | `max_diff ≤ 1e-5` | `tests/ascendc/fused_bias_softmax/` |
 | same as above | bf16 | `atol=2e-2, rtol=4e-3` | same as above |
 

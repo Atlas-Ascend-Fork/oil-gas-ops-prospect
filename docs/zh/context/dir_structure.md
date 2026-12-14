@@ -45,6 +45,8 @@ oil-gas-ops-prospect/
 │   │   │   ├── op_host/                        #     OpDef / InferShape / Tiling
 │   │   │   └── op_kernel/                      #     kernel 实现
 │   │   ├── complex_mul_grad/                   #   ComplexMulGrad
+│   │   ├── complex64_mul/                      #   Complex64Mul
+│   │   ├── complex64_mul_grad/                 #   Complex64MulGrad
 │   │   ├── fused_bias_softmax/                 #   FusedBiasSoftmax
 │   │   ├── fused_softmax_grad/                 #   FusedSoftmaxGrad
 │   │   ├── roi_align_rotated/                  #   ROIAlignRotated（前向）
@@ -54,6 +56,7 @@ oil-gas-ops-prospect/
 │   ├── pybind/                                 #   打包为 oil_gas_ops_prospect（按算子名暴露模块）
 │   │   ├── __init__.py
 │   │   ├── complex_mul.py                      #     ComplexMul Python API
+│   │   ├── complex64_mul.py                    #     Complex64Mul Python API
 │   │   ├── fused_bias_softmax.py               #     FusedBiasSoftmax / FusedSoftmaxGrad
 │   │   ├── roi_align_rotated.py                #     ROIAlignRotated / torch 参考
 │   │   ├── swap_align2nat.py                   #     SwapAlign2Nat / torch 参考
@@ -105,6 +108,7 @@ oil-gas-ops-prospect/
 │   ├── ascendc/
 │   │   ├── ophost/                             #   汇总编译 ophost_ut
 │   │   ├── complex_mul/                        #   NPU 精度/性能对比测试
+│   │   ├── complex64_mul/                      #   交错 complex64 NPU 精度/性能对比
 │   │   ├── fused_bias_softmax/                 #   融合注意力 NPU 精度/性能对比
 │   │   ├── roi_align_rotated/                  #   旋转 ROIAlign NPU 精度/性能/独立 golden
 │   │   └── swap_align2nat/                     #   SwapAlign2Nat NPU 精度/性能
@@ -161,6 +165,7 @@ oil-gas-ops-prospect/
 三者最终都通过统一的 Python 包 `oil_gas_ops_prospect` 按**算子名**对外暴露（源码树里**没有**这个目录，由 `setup.py` 的 `package_dir` 在打包时组装，不区分后端）：
 
 - `oil_gas_ops_prospect.complex_mul` → `ascendc/pybind/complex_mul.py`
+- `oil_gas_ops_prospect.complex64_mul` → `ascendc/pybind/complex64_mul.py`
 - `oil_gas_ops_prospect.fused_bias_softmax` → `ascendc/pybind/fused_bias_softmax.py`
 - `oil_gas_ops_prospect.real_fft` → `triton-ascend/real_fft/`
 - `oil_gas_ops_prospect.complex_reciprocal` → `triton-ascend/complex_reciprocal/`

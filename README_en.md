@@ -121,12 +121,14 @@ Operator precision, performance and device memory on the NPU must be verified on
 
 ## 📖 Supported API List
 
-The current delivery contains 11 AscendC operators, 8 Triton-Ascend operators and 3 Composite-Torch operators:
+The current delivery contains 13 AscendC operators, 8 Triton-Ascend operators and 3 Composite-Torch operators:
 
 | Name / OpType | Backend / Deliverable | Function | dtype / format |
 |---------------|-----------------------|----------|----------------|
 | [`ComplexMul`](ascendc/operators/complex_mul/) | AscendC / OPP `.run` (AIV-only) | complex element-wise multiply: `(ur, ui), (vr, vi) -> (wr, wi)` | `float32` / `ND`, all tensors share a shape |
 | [`ComplexMulGrad`](ascendc/operators/complex_mul_grad/) | AscendC / OPP `.run` (AIV-only) | backward of `ComplexMul` | `float32` / `ND`, all tensors share a shape |
+| [`Complex64Mul`](ascendc/operators/complex64_mul/) | AscendC / OPP `.run` (AIV-only) | interleaved `complex64` element-wise multiply: `u * v -> w`, a vector replacement for same-device complex `a * b` | `complex64` / `ND`, all tensors share a shape |
+| [`Complex64MulGrad`](ascendc/operators/complex64_mul_grad/) | AscendC / OPP `.run` (AIV-only) | backward of `Complex64Mul` | `complex64` / `ND`, all tensors share a shape |
 | [`CustomGRUV2`](ascendc/operators/custom_gru_v2/) | AscendC / OPP `.run` | fused GRU kernel (tanh uses the numerically stable 2·sigmoid(2x)−1 form), unidirectional / bidirectional | `float32` / `ND` |
 | [`FusedBiasSoftmax`](ascendc/operators/fused_bias_softmax/) | AscendC / OPP `.run` | `softmax(x + bias1 + bias2, -1)`; Python APIs provide out-of-place and in-place forms | `fp32` / `fp16` / `bf16`, `ND` |
 | [`FusedSoftmaxGrad`](ascendc/operators/fused_softmax_grad/) | AscendC / OPP `.run` (may use MIX) | attention softmax JVP; Python APIs provide out-of-place and in-place forms | `fp32` / `fp16` / `bf16`, `ND` |

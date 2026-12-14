@@ -35,7 +35,16 @@ namespace OgOpsCommon {
 
 /** 32B / sizeof(float)：DataCopy 的对齐粒度。 */
 constexpr int64_t ALIGN_FLOATS = 8;
-/** 单核可用 UB 预算（910B 的 UB 为 192KB，留出 tiling/系统开销）。 */
+/** 910B 每个 AIV 核一块 UB，192KB；不是整卡一份。 */
+constexpr int64_t UB_PER_CORE_BYTES = 192 * 1024;
+/** 一般预留给系统 / TPipe，单核 kernel 不要吃满 192KB。 */
+constexpr int64_t UB_SYSTEM_RESERVE_BYTES = 32 * 1024;
+/** 单核 kernel InitBuffer 上限：192KB - 32KB。Complex64 路径用这个。 */
+constexpr int64_t UB_KERNEL_BUDGET_BYTES = UB_PER_CORE_BYTES - UB_SYSTEM_RESERVE_BYTES;
+/**
+ * 四路 float ComplexMul 仍用 176KB（预留 16KB 的历史值）。
+ * Complex64Mul 在自己的 tiling_core 里改用 UB_KERNEL_BUDGET_BYTES。
+ */
 constexpr int64_t UB_BUDGET_BYTES = 176 * 1024;
 
 /**
@@ -58,16 +67,22 @@ inline int64_t AlignDown(int64_t v)
  * constexpr 函数体只能是单条 return，写成多分支会编译失败。
  */
 
-/** 单拍 float 数：默认吃满 UB 上限；小 tensor 收缩到刚好覆盖。 */
-inline int64_t PickTileFloats(int64_t totalElems, int64_t tileFloatsCap)
+/**
+ * 单拍 float 数：默认吃满 UB 上限；小 tensor 收缩到刚好覆盖。
+ * tileAlign：c64 传 64（一拍 SIMD）；四路 float 保持默认 8（32B）。
+ */
+inline int64_t PickTileFloats(int64_t totalElems, int64_t tileFloatsCap, int64_t tileAlign = ALIGN_FLOATS)
 {
-    const int64_t cap = tileFloatsCap < ALIGN_FLOATS ? ALIGN_FLOATS : tileFloatsCap;
-    if (totalElems <= 0 || totalElems >= cap) {
-        return cap;
+    const int64_t align = tileAlign > 0 ? tileAlign : ALIGN_FLOATS;
+    const int64_t capRaw = tileFloatsCap < align ? align : tileFloatsCap;
+    const int64_t cap = (capRaw / align) * align;
+    const int64_t capAligned = cap < align ? align : cap;
+    if (totalElems <= 0 || totalElems >= capAligned) {
+        return capAligned;
     }
-    const int64_t wanted = totalElems > ALIGN_FLOATS ? totalElems : ALIGN_FLOATS;
-    const int64_t shrunk = AlignDown<ALIGN_FLOATS>(wanted);
-    return shrunk < ALIGN_FLOATS ? ALIGN_FLOATS : shrunk;
+    const int64_t wanted = totalElems > align ? totalElems : align;
+    const int64_t shrunk = (wanted / align) * align;
+    return shrunk < align ? align : shrunk;
 }
 
 /**
@@ -79,7 +94,8 @@ inline int64_t PickTileFloats(int64_t totalElems, int64_t tileFloatsCap)
  */
 template <typename TilingT, typename PlanT>
 inline bool ComputeElementwiseTilingCore(int64_t totalElems, uint32_t aivNum, uint64_t libApiWorkspace,
-                                         int64_t tileFloatsCap, uint64_t tilingKey, TilingT& tiling, PlanT& plan)
+                                         int64_t tileFloatsCap, uint64_t tilingKey, TilingT& tiling, PlanT& plan,
+                                         int64_t tileAlign = ALIGN_FLOATS)
 {
     if (totalElems < 0) {
         return false;
@@ -87,7 +103,7 @@ inline bool ComputeElementwiseTilingCore(int64_t totalElems, uint32_t aivNum, ui
     const uint32_t coreNum = (aivNum == 0) ? 1U : aivNum;
 
     tiling.totalElems = totalElems;
-    tiling.tileFloats = PickTileFloats(totalElems, tileFloatsCap);
+    tiling.tileFloats = PickTileFloats(totalElems, tileFloatsCap, tileAlign);
     tiling.coreNum = static_cast<int64_t>(coreNum);
 
     plan.tilingKey = tilingKey;

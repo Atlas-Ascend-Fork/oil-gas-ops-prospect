@@ -63,6 +63,7 @@ def test_imports_resolve_to_the_installed_wheel():
 def test_oil_gas_ops_prospect_distribution_and_public_imports():
     assert importlib.metadata.version("oil-gas-ops-prospect")
 
+    from oil_gas_ops_prospect.complex64_mul import complex64_mul, torch_complex64_mul, torch_complex64_mul_grad
     from oil_gas_ops_prospect.complex_mul import complex_mul, torch_complex_mul, torch_complex_mul_grad
     from oil_gas_ops_prospect.complex_exp import complex_exp
     from oil_gas_ops_prospect.complex_reciprocal import complex_reciprocal
@@ -94,6 +95,9 @@ def test_oil_gas_ops_prospect_distribution_and_public_imports():
     assert callable(complex_mul)
     assert callable(torch_complex_mul)
     assert callable(torch_complex_mul_grad)
+    assert callable(complex64_mul)
+    assert callable(torch_complex64_mul)
+    assert callable(torch_complex64_mul_grad)
     assert callable(complex_reciprocal)
     assert callable(complex_exp)
     assert callable(Conv3d)
@@ -167,6 +171,29 @@ def test_complex_mul_whl_cpu_fallback_forward_backward():
     for got, expected, name in zip(leaves, ref_leaves, ("ur", "ui", "vr", "vi")):
         assert got.grad is not None, f"grad[{name}] 为空"
         assert torch.allclose(got.grad, expected.grad, rtol=1e-6, atol=1e-6), f"grad[{name}] 不一致"
+
+
+def test_complex64_mul_whl_cpu_fallback_forward_backward():
+    """CPU 上走 torch 回退，验证 complex64 autograd 封装的前反向接线。"""
+    from oil_gas_ops_prospect.complex64_mul import complex64_mul
+
+    torch.manual_seed(13)
+    shape = (2, 3, 4, 5)
+    u = torch.complex(torch.randn(shape), torch.randn(shape)).requires_grad_(True)
+    v = torch.complex(torch.randn(shape), torch.randn(shape)).requires_grad_(True)
+
+    w = complex64_mul(u, v)
+    assert w.shape == shape and w.dtype == torch.complex64
+    ref = u.detach() * v.detach()
+    assert torch.allclose(torch.view_as_real(w), torch.view_as_real(ref), rtol=1e-6, atol=1e-6)
+
+    gw = torch.complex(torch.randn(shape), torch.randn(shape))
+    w.backward(gw)
+    ref_u = u.detach().clone().requires_grad_(True)
+    ref_v = v.detach().clone().requires_grad_(True)
+    (ref_u * ref_v).backward(gw)
+    assert torch.allclose(torch.view_as_real(u.grad), torch.view_as_real(ref_u.grad), rtol=1e-6, atol=1e-6)
+    assert torch.allclose(torch.view_as_real(v.grad), torch.view_as_real(ref_v.grad), rtol=1e-6, atol=1e-6)
 
 
 def test_complex_mul_grad_reference_matches_autograd():
@@ -392,3 +419,6 @@ def test_complex_mul_npu_extension_import_when_required():
     ext = importlib.import_module("complex_mul_npu")
     assert callable(ext.complex_mul_forward)
     assert callable(ext.complex_mul_backward)
+    ext64 = importlib.import_module("complex64_mul_npu")
+    assert callable(ext64.complex64_mul_forward)
+    assert callable(ext64.complex64_mul_backward)

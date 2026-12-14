@@ -45,6 +45,8 @@ oil-gas-ops-prospect/
 │   │   │   ├── op_host/                        #     OpDef / InferShape / Tiling
 │   │   │   └── op_kernel/                      #     kernel implementation
 │   │   ├── complex_mul_grad/                   #   ComplexMulGrad
+│   │   ├── complex64_mul/                      #   Complex64Mul
+│   │   ├── complex64_mul_grad/                 #   Complex64MulGrad
 │   │   ├── fused_bias_softmax/                 #   FusedBiasSoftmax
 │   │   ├── fused_softmax_grad/                 #   FusedSoftmaxGrad
 │   │   ├── roi_align_rotated/                  #   ROIAlignRotated (forward)
@@ -54,6 +56,7 @@ oil-gas-ops-prospect/
 │   ├── pybind/                                 #   packaged as oil_gas_ops_prospect (modules exposed by operator name)
 │   │   ├── __init__.py
 │   │   ├── complex_mul.py                      #     ComplexMul Python API
+│   │   ├── complex64_mul.py                    #     Complex64Mul Python API
 │   │   ├── fused_bias_softmax.py               #     FusedBiasSoftmax / FusedSoftmaxGrad
 │   │   ├── roi_align_rotated.py                #     ROIAlignRotated / torch reference
 │   │   ├── swap_align2nat.py                   #     SwapAlign2Nat / torch reference
@@ -105,6 +108,7 @@ oil-gas-ops-prospect/
 │   ├── ascendc/
 │   │   ├── ophost/                             #   aggregated ophost_ut build
 │   │   ├── complex_mul/                        #   NPU precision/performance comparison tests
+│   │   ├── complex64_mul/                      #   interleaved complex64 NPU precision/performance comparison
 │   │   ├── fused_bias_softmax/                 #   fused attention NPU precision/performance comparison
 │   │   ├── roi_align_rotated/                  #   rotated ROIAlign NPU precision/perf/independent golden
 │   │   └── swap_align2nat/                     #   SwapAlign2Nat NPU precision/perf
@@ -161,6 +165,7 @@ The repository is split into three business directories by **deliverable form**,
 All three are exposed through the unified Python package `oil_gas_ops_prospect` by **operator name** (that directory does **not** exist in the source tree; `package_dir` in `setup.py` assembles it at packaging time, regardless of backend):
 
 - `oil_gas_ops_prospect.complex_mul` → `ascendc/pybind/complex_mul.py`
+- `oil_gas_ops_prospect.complex64_mul` → `ascendc/pybind/complex64_mul.py`
 - `oil_gas_ops_prospect.fused_bias_softmax` → `ascendc/pybind/fused_bias_softmax.py`
 - `oil_gas_ops_prospect.real_fft` → `triton-ascend/real_fft/`
 - `oil_gas_ops_prospect.complex_reciprocal` → `triton-ascend/complex_reciprocal/`

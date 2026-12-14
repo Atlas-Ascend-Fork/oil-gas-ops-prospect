@@ -88,7 +88,9 @@ int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& 
     const int64_t logical = GetShapeSize(shape);
     const int64_t storage = storageNumel > 0 ? storageNumel : static_cast<int64_t>(hostData.size());
     CHECK_RET(storage >= logical, LOG_PRINT("hostData smaller than logical shape\n"); return 1);
-    const size_t bytes = static_cast<size_t>(storage) * sizeof(T);
+    // 按 host 缓冲实际长度分配；storageNumel 只描述 aclTensor 的逻辑/打包元素数。
+    // complex64 交错 float 的 host.size() 是 storage 的两倍。
+    const size_t bytes = hostData.size() * sizeof(T);
     auto ret = aclrtMalloc(deviceAddr, bytes, ACL_MEM_MALLOC_HUGE_FIRST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
     ret = aclrtMemcpy(*deviceAddr, bytes, hostData.data(), bytes, ACL_MEMCPY_HOST_TO_DEVICE);

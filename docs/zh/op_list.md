@@ -2,7 +2,7 @@
 
 简体中文 | [English](../en/op_list.md)
 
-当前仓库交付 11 个 AscendC/CANN OPP 算子、8 个 Triton-Ascend Python 算子和 3 个 Composite-Torch（纯 PyTorch）算子。每个算子单独说明数学定义、输入输出与约束；Python / aclnn 签名见[接口列表](api_list.md)。
+当前仓库交付 13 个 AscendC/CANN OPP 算子、8 个 Triton-Ascend Python 算子和 3 个 Composite-Torch（纯 PyTorch）算子。每个算子单独说明数学定义、输入输出与约束；Python / aclnn 签名见[接口列表](api_list.md)。
 
 ## 总览
 
@@ -10,6 +10,8 @@
 |---------------|------|----------------|------|------|----------------|----------|
 | `ComplexMul` | AscendC | `aclnnComplexMul` / `complex_mul` | [`ascendc/operators/complex_mul/`](../../ascendc/operators/complex_mul/) | 复数逐点乘 | `float32` / `ND` | Ascend 910B |
 | `ComplexMulGrad` | AscendC | `aclnnComplexMulGrad`（反向由 `complex_mul` 的 autograd 调用） | [`ascendc/operators/complex_mul_grad/`](../../ascendc/operators/complex_mul_grad/) | `ComplexMul` 的反向 | `float32` / `ND` | Ascend 910B |
+| `Complex64Mul` | AscendC | `aclnnComplex64Mul` / `complex64_mul` | [`ascendc/operators/complex64_mul/`](../../ascendc/operators/complex64_mul/) | 交错 `complex64` 逐点乘，替换 `u * v` | `complex64` / `ND` | Ascend 910B |
+| `Complex64MulGrad` | AscendC | `aclnnComplex64MulGrad`（反向由 `complex64_mul` 的 autograd 调用） | [`ascendc/operators/complex64_mul_grad/`](../../ascendc/operators/complex64_mul_grad/) | `Complex64Mul` 的反向 | `complex64` / `ND` | Ascend 910B |
 | `FusedBiasSoftmax` | AscendC | `aclnnFusedBiasSoftmax` / `fused_bias_softmax` / `fused_bias_softmax_` | [`ascendc/operators/fused_bias_softmax/`](../../ascendc/operators/fused_bias_softmax/) | `softmax(x + bias1 + bias2, -1)`；Python API 有独立输出和原地两种形式 | `fp32` / `fp16` / `bf16` / `ND` | Ascend 910B |
 | `FusedSoftmaxGrad` | AscendC | `aclnnFusedSoftmaxGrad` / `fused_softmax_grad` / `fused_softmax_grad_` | [`ascendc/operators/fused_softmax_grad/`](../../ascendc/operators/fused_softmax_grad/) | 注意力 softmax JVP；Python API 有独立输出和原地两种形式 | `fp32` / `fp16` / `bf16` / `ND` | Ascend 910B |
 | `Conv3DGelu` | AscendC | `aclnnConv3dGeluCustom` / `conv3d_gelu` | [`ascendc/operators/conv3d_gelu/`](../../ascendc/operators/conv3d_gelu/) | `gelu_tanh(conv3d(x, weight, bias))` | `float32` / `NCDHW` | Ascend 910B |
@@ -110,6 +112,66 @@ g_{v_i} &= -g_{w_r} u_i + g_{w_i} u_r
 - **AIV-only**。反向 UB 模型为 21 份 tile（6 路输入 + 4 路输出的 double buffer + tmp）。
 - 切分算法在 `op_host/complex_mul_grad_tiling_core.h`，与前向共用 `og_elementwise_tiling.h`，由同一份 ophost UT 覆盖。
 - C++ / aclnn 可单独调用；Python 只通过 `complex_mul(...).backward()` 触发。
+
+---
+
+### Complex64Mul
+
+交错存放的 `complex64` 逐点乘。跑在 AIV（vector）上，输入和输出都是 `complex64`，用来替换同设备上的 `u * v`。支持动态 rank / 动态 shape。
+GM 上按 `[r,i,r,i,...]` 连续存放；kernel 整段连续搬入 UB，用 16×8 `TransDataTo5HD` 拆成实部/虚部平面做乘加，再合回交错的 `complex64`。
+
+与已有 `ComplexMul` 的关系：公式相同，入口不同，互不替换。`complex_mul(ur, ui, vr, vi) -> (wr, wi)` 仍是四路平面 `float32`。本算子是 `complex64_mul(u, v) -> w`，不改 `ComplexMul` 的 OpType、aclnn 和 Python 签名。调用方手里已经是复数张量时用本算子；手里已经是拆开的实部、虚部时继续用 `complex_mul`。精度、性能和显存见 [`tests/reports/complex64_mul_precision_perf.md`](../../tests/reports/complex64_mul_precision_perf.md)。
+
+#### 数学定义
+
+输入 \(u, v \in \mathbb{C}\)，输出 \(w = u \cdot v\)，即同设备 `u * v`。
+
+#### 输入输出
+
+| 方向 | 名称 | 含义 | shape | dtype |
+|------|------|------|-------|-------|
+| 输入 | `u`, `v` | 两个复数张量 | 任意 rank，彼此相同 | `complex64` / `ND` |
+| 输出 | `w` | 乘积 | 与 `u` 相同 | `complex64` / `ND` |
+
+#### 约束
+
+- 两个输入与一个输出必须 **同 shape、同 dtype、`complex64`、`ND`**。
+- 输入需连续（Python 绑定会 `contiguous()`）。
+- **AIV-only**：按 **complex64 个数** 切核/分拍。核间与 tile 对齐 **64 个复数**（一拍 SIMD / 一次 16×8 `TransDataTo5HD`），不是公共 32B=8 float。
+- 单核 UB 预算 160KB（每 AIV 192KB，预留 32KB）。前向 UB 模型按 7 份队列 + 2 份平面、每复数 2 个 float 计（`UB_SLOT_FACTOR=18`）。
+- 切分算法在 `op_host/complex64_mul_tiling_core.h`，由 [`tests/ut/op_host/complex64_mul/test_complex64_mul_tiling.cpp`](../../tests/ut/op_host/complex64_mul/test_complex64_mul_tiling.cpp) 覆盖。
+- Python 默认走 PyTorch 参考实现；仅当张量在 NPU 且 `OIL_GAS_OPS_COMPLEX64_MUL_IMPL` 为 `ascendc` / `auto` 时调用本算子。
+- 精度验收：相对误差默认阈值 `1e-5`（见 [`tests/ascendc/complex64_mul/`](../../tests/ascendc/complex64_mul/)）。
+
+Python 侧没有单独的 `complex64_mul_grad` 函数；反向由 `complex64_mul` 的 `torch.autograd.Function` 调用 `Complex64MulGrad`。
+
+---
+
+### Complex64MulGrad
+
+`Complex64Mul` 的反向。AIV-only 逐元素算子。
+
+#### 数学定义
+
+对 \(w = u \cdot v\)，已知 \(\partial L / \partial w = g_w\)：
+
+\[
+g_u = g_w \cdot \overline{v},\qquad g_v = g_w \cdot \overline{u}
+\]
+
+#### 输入输出
+
+| 方向 | 名称 | 含义 | shape | dtype |
+|------|------|------|-------|-------|
+| 输入 | `gw`, `u`, `v` | \(\partial L / \partial w\) 与前向输入 | 彼此相同 | `complex64` / `ND` |
+| 输出 | `gu`, `gv` | \(\partial L / \partial u\)、\(\partial L / \partial v\) | 与 `gw` 相同 | `complex64` / `ND` |
+
+#### 约束
+
+- 三个输入与两个输出必须 **同 shape、同 dtype、`complex64`、`ND`**。
+- **AIV-only**。反向 UB 模型按 9 份队列 + 3 份平面 + 1 份合回槽计（`UB_SLOT_FACTOR=26`），单拍短于前向。`gu`、`gv` 是两个独立输出，各自按输入 shape 分配。
+- 切分算法在 `op_host/complex64_mul_grad_tiling_core.h`，与前向共用 `og_elementwise_tiling.h`，由 [`tests/ut/op_host/complex64_mul_grad/test_complex64_mul_grad_tiling.cpp`](../../tests/ut/op_host/complex64_mul_grad/test_complex64_mul_grad_tiling.cpp) 覆盖。
+- C++ / aclnn 可单独调用；Python 只通过 `complex64_mul(...).backward()` 触发。
 
 ---
 

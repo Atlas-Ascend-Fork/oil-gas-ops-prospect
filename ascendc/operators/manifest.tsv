@@ -1,6 +1,8 @@
 # 目录名	OpType(CANN)	kernel入口文件名
 complex_mul	ComplexMul	complex_mul.cpp
 complex_mul_grad	ComplexMulGrad	complex_mul_grad.cpp
+complex64_mul	Complex64Mul	complex64_mul.cpp
+complex64_mul_grad	Complex64MulGrad	complex64_mul_grad.cpp
 fused_bias_softmax	FusedBiasSoftmax	fused_bias_softmax.cpp
 fused_softmax_grad	FusedSoftmaxGrad	fused_softmax_grad.cpp
 conv3d_gelu	Conv3DGelu	conv3d_gelu.cpp

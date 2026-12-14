@@ -31,7 +31,7 @@ sys.path.insert(0, str(ROOT / "ascendc"))
 from pybind_extensions import build_extensions  # noqa: E402
 
 # 源码树不保留 oil_gas_ops_prospect/ 目录。whl 按算子名组装，不暴露后端：
-#   oil_gas_ops_prospect                  ← ascendc/pybind/（complex_mul.py、fused_bias_softmax.py）
+#   oil_gas_ops_prospect                  ← ascendc/pybind/（complex_mul.py、complex64_mul.py、fused_bias_softmax.py）
 #   oil_gas_ops_prospect.real_fft         ← triton-ascend/real_fft/
 #   oil_gas_ops_prospect.complex_reciprocal ← triton-ascend/complex_reciprocal/
 #   oil_gas_ops_prospect.conv3d_custom    ← composite-torch/conv3d_custom/

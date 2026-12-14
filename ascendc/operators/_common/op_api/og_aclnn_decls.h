@@ -51,6 +51,27 @@ aclnnStatus aclnnComplexMulGrad(void* workspace, uint64_t workspaceSize, aclOpEx
 }
 #endif
 
+#if __has_include("aclnn_complex64_mul.h")
+#include "aclnn_complex64_mul.h"
+#else
+extern "C" {
+aclnnStatus aclnnComplex64MulGetWorkspaceSize(const aclTensor* u, const aclTensor* v, const aclTensor* wOut,
+                                              uint64_t* workspaceSize, aclOpExecutor** executor);
+aclnnStatus aclnnComplex64Mul(void* workspace, uint64_t workspaceSize, aclOpExecutor* executor, aclrtStream stream);
+}
+#endif
+
+#if __has_include("aclnn_complex64_mul_grad.h")
+#include "aclnn_complex64_mul_grad.h"
+#else
+extern "C" {
+aclnnStatus aclnnComplex64MulGradGetWorkspaceSize(const aclTensor* gw, const aclTensor* u, const aclTensor* v,
+                                                  const aclTensor* guOut, const aclTensor* gvOut,
+                                                  uint64_t* workspaceSize, aclOpExecutor** executor);
+aclnnStatus aclnnComplex64MulGrad(void* workspace, uint64_t workspaceSize, aclOpExecutor* executor, aclrtStream stream);
+}
+#endif
+
 #if __has_include("aclnn_fused_bias_softmax.h")
 #include "aclnn_fused_bias_softmax.h"
 #else

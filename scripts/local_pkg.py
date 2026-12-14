@@ -17,7 +17,7 @@
 
 whl 由 ``setup.py`` 的 ``package_dir`` 按算子名组装：
 
-- ``oil_gas_ops_prospect`` → ``ascendc/pybind/``（``complex_mul.py``、``fused_bias_softmax.py``）
+- ``oil_gas_ops_prospect`` → ``ascendc/pybind/``（``complex_mul.py``、``complex64_mul.py``、``fused_bias_softmax.py``）
 - ``oil_gas_ops_prospect.real_fft`` → ``triton-ascend/real_fft/``
 - ``oil_gas_ops_prospect.complex_reciprocal`` → ``triton-ascend/complex_reciprocal/``
 - ``oil_gas_ops_prospect.<op>`` → ``composite-torch/<op>/``（``_composite_mapping()`` 自动发现）

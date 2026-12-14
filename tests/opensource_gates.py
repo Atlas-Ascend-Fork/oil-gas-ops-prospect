@@ -90,6 +90,8 @@ DOC_CHECKS: list[tuple[str, str, tuple[str, ...], str]] = [
         (
             "ComplexMul",
             "ComplexMulGrad",
+            "Complex64Mul",
+            "Complex64MulGrad",
             "FusedBiasSoftmax",
             "FusedSoftmaxGrad",
             "real_rfft",
@@ -124,6 +126,7 @@ DOC_CHECKS: list[tuple[str, str, tuple[str, ...], str]] = [
         "接口列表",
         (
             "complex_mul",
+            "complex64_mul",
             "fused_bias_softmax",
             "fused_softmax_grad",
             "attention_core",
@@ -139,6 +142,7 @@ DOC_CHECKS: list[tuple[str, str, tuple[str, ...], str]] = [
             "conv3d",
             "conv3d_gelu",
             "aclnnComplexMul",
+            "aclnnComplex64Mul",
             "aclnnConv3dGeluCustom",
             "custom_gru_v2",
             "aclnnCustomGRUV2",
@@ -154,7 +158,7 @@ DOC_CHECKS: list[tuple[str, str, tuple[str, ...], str]] = [
     (
         "docs/zh/invocation/quick_op_invocation.md",
         "算子调用",
-        ("bash build.sh --install", "complex_mul", "real_rfft", "aclnnComplexMul"),
+        ("bash build.sh --install", "complex_mul", "complex64_mul", "real_rfft", "aclnnComplexMul", "aclnnComplex64Mul"),
         "Python / aclnn 端到端调用示例",
     ),
     (
@@ -260,6 +264,7 @@ def check_api() -> int:
     os.environ["TORCH_DEVICE_BACKEND_AUTOLOAD"] = "0"
     import torch
     from oil_gas_ops_prospect.complex_mul import complex_mul
+    from oil_gas_ops_prospect.complex64_mul import complex64_mul
     from oil_gas_ops_prospect.fused_bias_softmax import (
         attention_core,
         fused_bias_softmax,
@@ -324,6 +329,11 @@ def check_api() -> int:
     wr, wi = complex_mul(ur, ui, vr, vi)
     if wr.shape != ur.shape or wi.shape != ur.shape:
         return _fail("complex_mul shape")
+    u64 = torch.complex(ur, ui)
+    v64 = torch.complex(vr, vi)
+    w64 = complex64_mul(u64, v64)
+    if w64.shape != u64.shape or w64.dtype != torch.complex64:
+        return _fail("complex64_mul shape")
 
     x = torch.randn(2, 2, 8, 16)
     y = fused_bias_softmax(x, None, None)
@@ -391,7 +401,7 @@ def check_api() -> int:
     if not torch.allclose(gz, gz_ref, rtol=0, atol=1e-5):
         return _fail("complex_index_select cpu backward")
     print(
-        "PASS public API CPU fallback: complex_mul fused_bias_softmax "
+        "PASS public API CPU fallback: complex_mul complex64_mul fused_bias_softmax "
         "fused_softmax_grad attention_core real_rfft real_irfft real_rfft2 real_irfft2 "
         "complex_reciprocal complex_exp interpolate Conv3d conv3d conv3d_gelu "
         "custom_gru_v2 roi_align_rotated swap_align2nat complex_addcmul complex_index_select"

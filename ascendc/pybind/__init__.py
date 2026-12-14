@@ -21,6 +21,7 @@
 用法::
 
     from oil_gas_ops_prospect.complex_mul import complex_mul
+    from oil_gas_ops_prospect.complex64_mul import complex64_mul
     from oil_gas_ops_prospect.fused_bias_softmax import fused_bias_softmax
     from oil_gas_ops_prospect.conv3d_gelu import conv3d_gelu
 """
