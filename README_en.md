@@ -193,7 +193,7 @@ oil-gas-ops-prospect/
 │   └── composite/complex_index_select/ # complex_index_select precision and backward
 ├── examples/               # Python examples + C++ samples under examples/aclnn/<op>/
 ├── scripts/                # helper scripts
-├── SKILLS/                 # reusable operator development skills (optimization / diagnosis / repair), split by backend
+├── SKILLS/                 # reusable skills: backend optimization / diagnosis / repair, plus cross-backend PR review
 ├── docs/                   # documentation
 ├── cmake/                  # CMake modules (third-party resolution, secure compilation options)
 ├── .gitcode/workflows/     # GitCode Action gating pipelines

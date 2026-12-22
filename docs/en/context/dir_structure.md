@@ -124,7 +124,7 @@ oil-gas-ops-prospect/
 │   ├── _common/                                #   aclnn sample scaffolding
 │   ├── aclnn/<op>/                             #   test_aclnn_*.cpp
 │   └── *.py
-├── SKILLS/                                     # reusable operator development skills (optimization / diagnosis / repair), split by backend
+├── SKILLS/                                     # reusable skills: backend optimization / diagnosis / repair, plus cross-backend PR review
 ├── scripts/                                    # helper scripts
 │   ├── build_options.sh                        #   option parsing and sectioned help for the root build.sh
 │   ├── cann_env.sh                             #   CANN root resolution and aclnn build environment (sourced by the aclnn runners)

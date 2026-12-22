@@ -124,7 +124,7 @@ oil-gas-ops-prospect/
 │   ├── _common/                                #   aclnn 样例脚手架
 │   ├── aclnn/<op>/                             #   test_aclnn_*.cpp
 │   └── *.py
-├── SKILLS/                                     # 可复用的算子开发技能（优化 / 定位 / 修复），按后端拆开
+├── SKILLS/                                     # 可复用技能：后端优化 / 定位 / 修复，以及跨后端 PR 检视
 ├── scripts/                                    # 辅助脚本
 │   ├── build_options.sh                        #   根目录 build.sh 的选项解析与分节帮助
 │   ├── cann_env.sh                             #   CANN 安装目录解析与 aclnn 工程编译环境（由 aclnn 运行脚本 source）

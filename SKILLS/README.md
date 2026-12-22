@@ -1,6 +1,12 @@
 # SKILLS
 
-本仓库可复用的算子开发技能，按后端拆开，每个后端配套优化（`*-optimize`）、症状定位（`*-optimize-knowledge`）与修复（`*-repair-guide`）三类。都不收录 OpenCode / MCP 宿主、从零新建算子、A5 / DAV_3510、TileLang / Catlass / PyPTO。
+本仓库可复用的算子开发技能。后端技能按 AscendC / Triton 拆开，每个后端配套优化（`*-optimize`）、症状定位（`*-optimize-knowledge`）与修复（`*-repair-guide`）。检视技能跨后端，用来决定 PR 能否合入。都不收录 OpenCode / MCP 宿主、从零新建算子、A5 / DAV_3510、TileLang / Catlass / PyPTO。
+
+## 检视
+
+| 技能 | 何时用 |
+|---|---|
+| [pr-review](pr-review/SKILL.md) | 检视开启的 PR：Issue、910B 精度/性能/显存、现有能力回归，并给出合入结论 |
 
 ## Triton-Ascend（Helix）
 

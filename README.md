@@ -194,7 +194,7 @@ oil-gas-ops-prospect/
 │   └── composite/complex_index_select/ # complex_index_select 精度与反向
 ├── examples/               # Python 示例 + examples/aclnn/<op>/ C++ 样例
 ├── scripts/                # 辅助脚本
-├── SKILLS/                 # 可复用的算子开发技能（优化 / 定位 / 修复），按后端拆开
+├── SKILLS/                 # 可复用技能：后端优化 / 定位 / 修复，以及跨后端 PR 检视
 ├── docs/                   # 文档
 ├── cmake/                  # CMake 模块（三方件解析、安全编译选项）
 ├── .gitcode/workflows/     # GitCode Action 门禁流水线
