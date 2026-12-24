@@ -18,6 +18,19 @@
 #include "register/op_def_registry.h"
 #include "tiling/platform/platform_ascendc.h"
 
+namespace {
+inline bool NegativeDims(const gert::Shape& shape, size_t rank)
+{
+    for (size_t i = 0; i < rank; ++i) {
+        if (shape.GetDim(i) < 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
 namespace optiling {
 namespace {
 
@@ -34,8 +47,14 @@ inline uint32_t ReadBidirectionalFlag(const gert::RuntimeAttrs* attrStore)
 
 inline bool FailEmptyTiling(gert::TilingContext* context)
 {
+    if (context == nullptr) {
+        return false;
+    }
     context->SetTilingKey(0);
-    context->GetRawTilingData()->SetDataSize(0);
+    gert::TilingData* rawTiling = context->GetRawTilingData();
+    if (rawTiling != nullptr) {
+        rawTiling->SetDataSize(0);
+    }
     return false;
 }
 
@@ -43,6 +62,10 @@ inline bool FailEmptyTiling(gert::TilingContext* context)
 
 static ge::graphStatus TilingFunc(gert::TilingContext* context)
 {
+    if (context == nullptr || context->GetRawTilingData() == nullptr ||
+        context->GetRawTilingData()->GetData() == nullptr || context->GetPlatformInfo() == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
     const gert::StorageShape* xStorage = context->GetInputShape(0);
     const gert::StorageShape* wiStorage = context->GetInputShape(1);
     const gert::StorageShape* whStorage = context->GetInputShape(2);
@@ -53,7 +76,10 @@ static ge::graphStatus TilingFunc(gert::TilingContext* context)
     const gert::Shape& xDims = xStorage->GetStorageShape();
     const gert::Shape& wiDims = wiStorage->GetStorageShape();
     const gert::Shape& whDims = whStorage->GetStorageShape();
-    if (xDims.GetDimNum() < 3) {
+    if (xDims.GetDimNum() < 3 || wiDims.GetDimNum() < 2 || whDims.GetDimNum() < 2) {
+        return ge::GRAPH_FAILED;
+    }
+    if (NegativeDims(xDims, 3) || NegativeDims(wiDims, 2) || NegativeDims(whDims, 2)) {
         return ge::GRAPH_FAILED;
     }
 
@@ -93,8 +119,13 @@ static ge::graphStatus TilingFunc(gert::TilingContext* context)
     tilingData.set_hasBias(hasBias ? 1 : 0);
 
     context->SetBlockDim(plan.blockDim);
-    tilingData.SaveToBuffer(context->GetRawTilingData()->GetData(), context->GetRawTilingData()->GetCapacity());
-    context->GetRawTilingData()->SetDataSize(tilingData.GetDataSize());
+    gert::TilingData* rawTiling = context->GetRawTilingData();
+    if (rawTiling == nullptr || rawTiling->GetData() == nullptr ||
+        rawTiling->GetCapacity() < tilingData.GetDataSize()) {
+        return ge::GRAPH_FAILED;
+    }
+    tilingData.SaveToBuffer(rawTiling->GetData(), rawTiling->GetCapacity());
+    rawTiling->SetDataSize(tilingData.GetDataSize());
     return ge::GRAPH_SUCCESS;
 }
 
@@ -116,12 +147,18 @@ inline uint32_t DirectionCountFromAttrs(const gert::RuntimeAttrs* attrStore)
 
 static ge::graphStatus InferShape(gert::InferShapeContext* context)
 {
+    if (context == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
     const gert::Shape* xShape = context->GetInputShape(0);
     const gert::Shape* wiShape = context->GetInputShape(1);
     if (xShape == nullptr || wiShape == nullptr) {
         return ge::GRAPH_FAILED;
     }
-    if (xShape->GetDimNum() < 3) {
+    if (xShape->GetDimNum() < 3 || wiShape->GetDimNum() < 2) {
+        return ge::GRAPH_FAILED;
+    }
+    if (NegativeDims(*xShape, 3) || NegativeDims(*wiShape, 2)) {
         return ge::GRAPH_FAILED;
     }
 
@@ -129,15 +166,21 @@ static ge::graphStatus InferShape(gert::InferShapeContext* context)
     const uint32_t seq = static_cast<uint32_t>(xShape->GetDim(1));
     const uint32_t dirCount = DirectionCountFromAttrs(context->GetAttrs());
     const uint32_t hidden = static_cast<uint32_t>(wiShape->GetDim(0) / (3 * dirCount));
+    if (hidden == 0U) {
+        return ge::GRAPH_FAILED;
+    }
 
     gert::Shape* yShape = context->GetOutputShape(0);
+    gert::Shape* hShape = context->GetOutputShape(1);
+    if (yShape == nullptr || hShape == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
     yShape->SetDimNum(4);
     yShape->SetDim(0, dirCount);
     yShape->SetDim(1, batch);
     yShape->SetDim(2, seq);
     yShape->SetDim(3, hidden);
 
-    gert::Shape* hShape = context->GetOutputShape(1);
     hShape->SetDimNum(3);
     hShape->SetDim(0, dirCount);
     hShape->SetDim(1, batch);
@@ -148,10 +191,13 @@ static ge::graphStatus InferShape(gert::InferShapeContext* context)
 
 static ge::graphStatus InferDataType(gert::InferDataTypeContext* context)
 {
+    if (context == nullptr) {
+        return GRAPH_FAILED;
+    }
     const ge::DataType inputDtype = context->GetInputDataType(0);
     context->SetOutputDataType(0, inputDtype);
     context->SetOutputDataType(1, inputDtype);
-    return ge::GRAPH_SUCCESS;
+    return GRAPH_SUCCESS;
 }
 
 } // namespace ge
