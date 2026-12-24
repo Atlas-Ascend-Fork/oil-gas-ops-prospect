@@ -429,12 +429,12 @@ def complex_reciprocal(
 complex64 倒数，按输入形式自动分发：
 
 - `complex_reciprocal(z)`：`1/z`，`z` 为 complex64 张量。NPU 上由单个 Triton kernel（Vector Core）完成；CPU 或无 triton 环境回退 `torch` 的 `1 / z`（含 autograd）。
-- `complex_reciprocal(xr, xi)`：`1 / (xr + i*xi)`，实虚部分开给出，省去先构造 complex64 的 Ai_Cpu 算子；分母常见形态为「实张量 + 常数虚部」（如 `1/(a - i*c)`）。`xr` / `xi` 至少一个为 float32 张量（可互相广播），另一个可为张量或标量；输出 complex64。
+- `complex_reciprocal(xr, xi)`：`1 / (xr + i*xi)`，实虚部分开给出，省去先构造 complex64 的 Ai_Cpu 算子；分母常见形态为「实张量 + 常数虚部」（如 `1/(a - i*c)`）。`xr` / `xi` 至少有一个为张量。两者都是多元素张量时，形状、设备和 dtype 必须相同。标量和单元素张量可按标量广播；float32 输入对应的输出为 complex64。
 
 | 参数 | 类型 | 说明 |
 |------|------|------|
 | `z` | `torch.Tensor` | 单参形式：complex64 张量；双参形式：float32 实部张量/标量 |
-| `xi` | `torch.Tensor` / `float` / `None` | 双参形式的虚部（可广播）；单参形式不传 |
+| `xi` | `torch.Tensor` / `float` / `None` | 双参形式的虚部，须满足上述形状约束；单参形式不传 |
 | `stable` | `bool` | `True`（默认）用 `t=\|a\|+\|b\|` 缩放避免 `a^2+b^2` 上下溢；`False` 朴素公式（带宽高约 10%，`\|z\|` 超出 ~[1e-19, 1.8e19] 会错） |
 | `block_size` | `int` 或 `None` | 每 tile 复数元素数，向下取整到 2 的幂并钳制到 `[16, 2048]`；`None` 时取 `OIL_GAS_OPS_RECIP_BLOCK`，未设置则用默认值 `2048` |
 

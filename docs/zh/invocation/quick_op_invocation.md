@@ -218,12 +218,13 @@ w = complex_reciprocal(z)                       # 1/z，单个 Vector Core kerne
 
 # 实虚分离入口：1/(a - i*c)，省去先构造复数分母
 a = torch.randn(4, 1024, device="npu")
-w_fused = complex_reciprocal(a, -0.5)           # xi 可为标量或可广播张量
+w_fused = complex_reciprocal(a, -0.5)           # xi 是标量，也可传单元素张量
 ```
 
 约束：
 
 - NPU kernel 仅接受 `complex64` / `float32`；CPU、其他 dtype 或 Triton 不可用时回退 torch 的 `1 / z`，因此同一段代码在 CPU 上也能跑，可用于精度自检。
+- 双参形式下，两个多元素张量的形状、设备和 dtype 必须相同。
 - `stable=True`（默认）避免 `a^2+b^2` 上下溢；`stable=False` 带宽快约 10%，但 `|z|` 超出约 `[1e-19, 1.8e19]` 时结果错误。
 - 单个张量元素数超过 `2^31 - 1` 抛 `ValueError`。
 

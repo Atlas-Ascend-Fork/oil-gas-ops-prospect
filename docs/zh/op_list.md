@@ -661,7 +661,7 @@ w = \frac{1}{z} = \frac{\bar{z}}{|z|^2} = \frac{a - ib}{a^2 + b^2}
 
 反向：\(\partial(1/z)/\partial z = -1/z^2 = -w^2\)，kernel 支持交错与实虚分离两种梯度输出。
 
-双参形式 `complex_reciprocal(xr, xi)` 计算 \(1/(xr + i\,xi)\)，`xr`/`xi` 为可广播的 float32 张量或标量，省去先构造 complex64 的 Ai_Cpu 算子。
+双参形式 `complex_reciprocal(xr, xi)` 计算 \(1/(xr + i\,xi)\)，实虚分离输入可省去先构造 complex64 的 Ai_Cpu 算子。两个多元素张量的形状、设备和 dtype 必须相同；标量或单元素张量可按标量广播。
 
 #### 输入输出
 
@@ -669,8 +669,8 @@ w = \frac{1}{z} = \frac{\bar{z}}{|z|^2} = \frac{a - ib}{a^2 + b^2}
 |------|------|------|-------|-------|
 | 输入 | `z` | 复数张量 | 任意 | `complex64` |
 | 输出 | `w` | 倒数 | 与 `z` 相同 | `complex64` |
-| 输入 | `xr`, `xi` | 实部 / 虚部（可广播，至少一个为张量） | 任意 | `float32` 或标量 |
-| 输出 | `w` | `1/(xr + i*xi)` | 广播结果 | `complex64` |
+| 输入 | `xr`, `xi` | 实部 / 虚部（至少一个为张量） | 两个多元素张量的形状须相同 | `float32` 或标量 |
+| 输出 | `w` | `1/(xr + i*xi)` | 多元素张量的形状，或标量结果 | `complex64` |
 
 #### 约束
 

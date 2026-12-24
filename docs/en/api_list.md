@@ -429,12 +429,12 @@ def complex_reciprocal(
 Complex64 reciprocal. The call form selects the entry:
 
 - `complex_reciprocal(z)`: `1/z`, where `z` is a complex64 tensor. On an NPU a single Triton kernel (Vector Core) computes it; on CPU, or when Triton is unavailable, it falls back to torch `1 / z` (including autograd).
-- `complex_reciprocal(xr, xi)`: `1 / (xr + i*xi)`, with the real and imaginary parts given separately, avoiding an Ai_Cpu operator that would first build a complex64 tensor. A common denominator is "a real tensor plus a constant imaginary part" (for example `1/(a - i*c)`). At least one of `xr` / `xi` is a float32 tensor (they may broadcast); the other may be a tensor or a scalar. The output is complex64.
+- `complex_reciprocal(xr, xi)`: `1 / (xr + i*xi)`, with the real and imaginary parts given separately, avoiding an Ai_Cpu operator that would first build a complex64 tensor. A common denominator is "a real tensor plus a constant imaginary part" (for example `1/(a - i*c)`). At least one of `xr` / `xi` must be a tensor. If both tensors have more than one element, their shapes, devices, and dtypes must match. Scalars and single-element tensors can broadcast as scalars. Float32 inputs produce complex64 output.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | `z` | `torch.Tensor` | one-argument form: a complex64 tensor; two-argument form: a float32 real-part tensor or scalar |
-| `xi` | `torch.Tensor` / `float` / `None` | imaginary part of the two-argument form (broadcastable); omitted in the one-argument form |
+| `xi` | `torch.Tensor` / `float` / `None` | imaginary part of the two-argument form, subject to the shape constraint above; omitted in the one-argument form |
 | `stable` | `bool` | `True` (default) scales by `t=\|a\|+\|b\|` to avoid overflow and underflow of `a^2+b^2`; `False` uses the naive formula (about 10% higher bandwidth, wrong when `\|z\|` falls outside ~[1e-19, 1.8e19]) |
 | `block_size` | `int` or `None` | complex elements per tile, rounded down to a power of two and clamped to `[16, 2048]`; `None` means `OIL_GAS_OPS_RECIP_BLOCK` if set, otherwise the default `2048` |
 

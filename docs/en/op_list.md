@@ -668,7 +668,7 @@ w = \frac{1}{z} = \frac{\bar{z}}{|z|^2} = \frac{a - ib}{a^2 + b^2}
 
 Backward: \(\partial(1/z)/\partial z = -1/z^2 = -w^2\). The kernel supports both interleaved and real/imag-separated gradient outputs.
 
-The two-argument form `complex_reciprocal(xr, xi)` computes \(1/(xr + i\,xi)\). `xr` / `xi` are broadcastable float32 tensors or scalars, avoiding an Ai_Cpu operator that would first build a complex64 tensor.
+The two-argument form `complex_reciprocal(xr, xi)` computes \(1/(xr + i\,xi)\). Passing the parts separately avoids the Ai_Cpu operator that would otherwise build a complex64 tensor. Two tensors with more than one element must have matching shapes, devices, and dtypes. A scalar or single-element tensor can broadcast as a scalar.
 
 #### Inputs and Outputs
 
@@ -676,8 +676,8 @@ The two-argument form `complex_reciprocal(xr, xi)` computes \(1/(xr + i\,xi)\). 
 |-----------|------|---------|-------|-------|
 | input | `z` | complex tensor | arbitrary | `complex64` |
 | output | `w` | reciprocal | same as `z` | `complex64` |
-| input | `xr`, `xi` | real / imaginary part (broadcastable; at least one is a tensor) | arbitrary | `float32` or a scalar |
-| output | `w` | `1/(xr + i*xi)` | broadcast result | `complex64` |
+| input | `xr`, `xi` | real / imaginary part (at least one is a tensor) | two tensors with more than one element must have matching shapes | `float32` or a scalar |
+| output | `w` | `1/(xr + i*xi)` | shape of the multi-element input, or a scalar result | `complex64` |
 
 #### Constraints
 
