@@ -13,6 +13,7 @@
  * limitations under the License.
  */
 
+#include <memory>
 #include <torch/extension.h>
 #include <pybind11/pybind11.h>
 #include "torch_npu/csrc/core/npu/NPUStream.h"
@@ -20,38 +21,54 @@
 
 namespace custom_gru {
 
-static aclTensor* make_acl_tensor(const at::Tensor& t)
+using AclTensorPtr = std::unique_ptr<aclTensor, decltype(&aclDestroyTensor)>;
+
+static AclTensorPtr make_acl_tensor(const at::Tensor& contiguous_tensor)
 {
-    auto c = t.contiguous();
-    auto ndim = (uint64_t)c.dim();
-    std::vector<int64_t> shape(c.sizes().begin(), c.sizes().end());
-    std::vector<int64_t> strides(c.strides().begin(), c.strides().end());
-    return aclCreateTensor(shape.data(), ndim, ACL_FLOAT, strides.data(), 0, ACL_FORMAT_ND, nullptr, 0, c.data_ptr());
+    TORCH_CHECK(contiguous_tensor.is_contiguous(), "make_acl_tensor expects a contiguous tensor");
+    auto ndim = (uint64_t)contiguous_tensor.dim();
+    std::vector<int64_t> shape(contiguous_tensor.sizes().begin(), contiguous_tensor.sizes().end());
+    std::vector<int64_t> strides(contiguous_tensor.strides().begin(), contiguous_tensor.strides().end());
+    aclTensor* raw = aclCreateTensor(shape.data(), ndim, ACL_FLOAT, strides.data(), 0, ACL_FORMAT_ND, nullptr, 0,
+                                     contiguous_tensor.data_ptr());
+    TORCH_CHECK(raw != nullptr, "aclCreateTensor failed");
+    return AclTensorPtr(raw, &aclDestroyTensor);
 }
 
 std::tuple<at::Tensor, at::Tensor> custom_gru_v2(const at::Tensor& x, const at::Tensor& weight_ih,
                                                  const at::Tensor& weight_hh, const at::Tensor& bias_ih,
                                                  const at::Tensor& bias_hh, int64_t hidden, bool bidir)
 {
-    int64_t B = x.size(0), T = x.size(1);
+    auto x_c = x.contiguous();
+    auto wi_c = weight_ih.contiguous();
+    auto wh_c = weight_hh.contiguous();
+    int64_t B = x_c.size(0), T = x_c.size(1);
     int64_t num_dirs = bidir ? 2 : 1;
-    auto opts = x.options();
+    auto opts = x_c.options();
     auto y = at::empty({num_dirs, B, T, hidden}, opts);
     auto output_h = at::empty({num_dirs, B, hidden}, opts);
 
-    aclTensor* x_acl = make_acl_tensor(x);
-    aclTensor* wi_acl = make_acl_tensor(weight_ih);
-    aclTensor* wh_acl = make_acl_tensor(weight_hh);
+    auto x_acl = make_acl_tensor(x_c);
+    auto wi_acl = make_acl_tensor(wi_c);
+    auto wh_acl = make_acl_tensor(wh_c);
     bool has_bias = bias_ih.defined() && bias_ih.numel() > 0 && bias_hh.defined() && bias_hh.numel() > 0;
-    aclTensor* bi_acl = has_bias ? make_acl_tensor(bias_ih) : nullptr;
-    aclTensor* bh_acl = has_bias ? make_acl_tensor(bias_hh) : nullptr;
-    aclTensor* y_acl = make_acl_tensor(y);
-    aclTensor* oh_acl = make_acl_tensor(output_h);
+    at::Tensor bi_c;
+    at::Tensor bh_c;
+    AclTensorPtr bi_acl(nullptr, &aclDestroyTensor);
+    AclTensorPtr bh_acl(nullptr, &aclDestroyTensor);
+    if (has_bias) {
+        bi_c = bias_ih.contiguous();
+        bh_c = bias_hh.contiguous();
+        bi_acl = make_acl_tensor(bi_c);
+        bh_acl = make_acl_tensor(bh_c);
+    }
+    auto y_acl = make_acl_tensor(y);
+    auto oh_acl = make_acl_tensor(output_h);
 
     uint64_t ws_size = 0;
     aclOpExecutor* executor = nullptr;
-    auto ret = aclnnCustomGRUV2GetWorkspaceSize(x_acl, wi_acl, wh_acl, bi_acl, bh_acl, bidir, y_acl, oh_acl, &ws_size,
-                                                &executor);
+    auto ret = aclnnCustomGRUV2GetWorkspaceSize(x_acl.get(), wi_acl.get(), wh_acl.get(), bi_acl.get(), bh_acl.get(),
+                                                bidir, y_acl.get(), oh_acl.get(), &ws_size, &executor);
     TORCH_CHECK(ret == 0, "aclnnCustomGRUV2GetWorkspaceSize failed: ", ret);
 
     auto ws_tensor = (ws_size > 0) ? at::empty({(int64_t)((ws_size + 7) / 8 * 8)}, opts.dtype(at::kByte)) :
@@ -59,18 +76,10 @@ std::tuple<at::Tensor, at::Tensor> custom_gru_v2(const at::Tensor& x, const at::
     void* workspace = ws_size > 0 ? ws_tensor.data_ptr() : nullptr;
     auto stream = c10_npu::getCurrentNPUStream().stream();
     ret = aclnnCustomGRUV2(workspace, ws_size, executor, stream);
-    aclrtSynchronizeStream(stream);
+    auto sync_ret = aclrtSynchronizeStream(stream);
     TORCH_CHECK(ret == 0, "aclnnCustomGRUV2 failed: ", ret);
+    TORCH_CHECK(sync_ret == ACL_SUCCESS, "aclrtSynchronizeStream failed: ", sync_ret);
 
-    aclDestroyTensor(x_acl);
-    aclDestroyTensor(wi_acl);
-    aclDestroyTensor(wh_acl);
-    if (bi_acl)
-        aclDestroyTensor(bi_acl);
-    if (bh_acl)
-        aclDestroyTensor(bh_acl);
-    aclDestroyTensor(y_acl);
-    aclDestroyTensor(oh_acl);
     return {y, output_h};
 }
 
