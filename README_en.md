@@ -224,6 +224,7 @@ bash scripts/check_license_header.sh    # license header check
 - [API List](docs/en/api_list.md)
 - [Build Options](docs/en/context/build.md)
 - [Operator Development Guide](docs/en/develop/operator_development_guide.md)
+- [Release Policy](docs/en/release.md)
 - [Contribution Guide](CONTRIBUTING.md) (Chinese)
 - [Security Statement](SECURITY.md) (Chinese)
 - [Changelog](CHANGELOG.md) (Chinese)

@@ -28,6 +28,7 @@ The complete documentation index for oil-gas-ops-prospect.
 | [Operator Development Guide](en/develop/operator_development_guide.md) | steps, conventions and acceptance for adding an AscendC / Triton-Ascend / Composite-Torch operator |
 | [Precision Acceptance Report Template](en/develop/precision_acceptance_template.md) | the precision report format to attach to a PR |
 | [Debugging and Profiling](en/debug/op_debug_prof.md) | host / kernel debugging and msProf performance collection |
+| [Release Policy](en/release.md) | on-demand industry releases and monthly SIG review; version numbers, tags, package names and quality requirements |
 
 ## Community
 

@@ -225,6 +225,7 @@ bash scripts/check_license_header.sh    # 许可证头检查
 - [接口列表](docs/zh/api_list.md)
 - [编译参数说明](docs/zh/context/build.md)
 - [算子开发指南](docs/zh/develop/operator_development_guide.md)
+- [版本发布规范](docs/zh/release.md)
 - [贡献指南](CONTRIBUTING.md)
 - [安全声明](SECURITY.md)
 - [变更记录](CHANGELOG.md)
