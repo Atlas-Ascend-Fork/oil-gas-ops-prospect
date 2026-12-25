@@ -1,4 +1,4 @@
-# grid-match-aiv
+# 按任务量设置 AIV 核数
 
 来源：cannbot tiling「核数 = min(任务数, AIV)」；Helix `grid-match-work` 的 AscendC 对应。
 

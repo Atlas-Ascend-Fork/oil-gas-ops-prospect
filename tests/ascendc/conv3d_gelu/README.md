@@ -31,10 +31,10 @@ aclnn：`aclnnConv3dGeluCustom`（NCDHW 入口，内部 TransData）。
 
 ## 前置条件
 
-1. OPP 包已构建，默认路径 `output/Ascend910B1/oil_gas_ops_prospect_opp_*.run`：
+1. OPP 包已构建，默认路径 `output/910b/cann9.0.0/cann-910b-oil-gas-ops_*.run`：
 
    ```bash
-   bash ascendc/build.sh --pkg -v Ascend910B1 --ops conv3d_gelu
+   bash ascendc/build.sh --pkg -v 910b --ops conv3d_gelu conv3d_gelu_grad
    ```
 
 2. 测试需要真实 NPU，以及 `torch`、`torch_npu`。

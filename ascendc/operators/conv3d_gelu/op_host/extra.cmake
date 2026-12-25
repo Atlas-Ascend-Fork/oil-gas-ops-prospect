@@ -19,7 +19,19 @@
 # NCDHW<->私有格式 的转换并 launch Conv3DGelu。源码原位编译进 cust_opapi。
 # 本文件由 merge 追加到 op_host/CMakeLists.txt 末尾（host 库目标已定义）。
 
-get_filename_component(REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../.." ABSOLUTE)
+# CustomOp 会落在 ascendc/_work 或 ascendc/_work/cann<ver>/ 下，不能写死相对层数。
+set(_OG_REPO_PROBE "${CMAKE_CURRENT_SOURCE_DIR}")
+set(REPO_ROOT "")
+foreach(_og_i RANGE 8)
+    get_filename_component(_OG_REPO_PROBE "${_OG_REPO_PROBE}/.." ABSOLUTE)
+    if(EXISTS "${_OG_REPO_PROBE}/ascendc/operators/manifest.tsv")
+        set(REPO_ROOT "${_OG_REPO_PROBE}")
+        break()
+    endif()
+endforeach()
+if(REPO_ROOT STREQUAL "")
+    message(FATAL_ERROR "无法从 ${CMAKE_CURRENT_SOURCE_DIR} 定位仓库根目录")
+endif()
 set(CG_OPAPI_DIR "${REPO_ROOT}/ascendc/operators/conv3d_gelu/op_host/op_api")
 
 # opdev / aclnn_kernels（l0op::TransData/Contiguous/ViewCopy、executor 宏）头文件根。

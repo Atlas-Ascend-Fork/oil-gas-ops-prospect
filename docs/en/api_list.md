@@ -42,7 +42,9 @@ def complex_mul(
 ) -> tuple[torch.Tensor, torch.Tensor]
 ```
 
-Complex element-wise multiply \((u_r, u_i) \cdot (v_r, v_i) \rightarrow (w_r, w_i)\). It is wrapped in a `torch.autograd.Function` whose backward is carried by the OPP operator `ComplexMulGrad`; there is **no** separate public `complex_mul_grad` function in Python.
+Complex element-wise multiply \((u_r, u_i) \cdot (v_r, v_i) \rightarrow (w_r, w_i)\). Python exposes backward through `torch.autograd.Function`. There is no separate public `complex_mul_grad` function.
+
+The full 910B package includes `ComplexMulGrad`. The 910C package supports only the AscendC forward pass. Python falls back to PyTorch for gradients when the backward operator is missing. With the AscendC path selected and `OIL_GAS_OPS_REQUIRE_ASCENDC_COMPLEX_MUL=1`, backward raises an error.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
@@ -749,7 +751,7 @@ Once the OPP `.run` package is installed, the CANN side uses the standard two-ph
 | API | OpType | Tensors (in order) | Notes |
 |-----|--------|--------------------|-------|
 | `aclnnComplexMul` / `aclnnComplexMulGetWorkspaceSize` | `ComplexMul` | `ur, ui, vr, vi → wr, wi` | all `float32` / `ND`, identical shapes |
-| `aclnnComplexMulGrad` / `aclnnComplexMulGradGetWorkspaceSize` | `ComplexMulGrad` | `gwr, gwi, ur, ui, vr, vi → gur, gui, gvr, gvi` | all `float32` / `ND`, identical shapes |
+| `aclnnComplexMulGrad` / `aclnnComplexMulGradGetWorkspaceSize` | `ComplexMulGrad` | `gwr, gwi, ur, ui, vr, vi → gur, gui, gvr, gvi` | all `float32` / `ND`, identical shapes (910B only) |
 | `aclnnComplex64Mul` / `aclnnComplex64MulGetWorkspaceSize` | `Complex64Mul` | `u, v → w` | all `complex64` / `ND`, identical shapes |
 | `aclnnComplex64MulGrad` / `aclnnComplex64MulGradGetWorkspaceSize` | `Complex64MulGrad` | `gw, u, v → gu, gv` | all `complex64` / `ND`, identical shapes; `gu` and `gv` are independent outputs |
 | `aclnnFusedBiasSoftmax` / `aclnnFusedBiasSoftmaxGetWorkspaceSize` | `FusedBiasSoftmax` | `x, bias1, bias2 → y` | `bias1`/`bias2` may be `nullptr`; `y` may alias `x` |
@@ -820,7 +822,7 @@ Some tests of `triton-ascend/real_fft` can cross-validate against an implementat
 | `OIL_GAS_OPS_FFT_BACKBONE` | `<module>:<class>` | overrides the default backbone import path |
 | `OIL_GAS_OPS_SPECTRAL_CONV` | `<module>:<class>` | selects the spectral conv implementation to compare against |
 
-For details see [`triton-ascend/real_fft/README.md`](../../triton-ascend/real_fft/README.md) (Chinese).
+For details see [`triton-ascend/real_fft/README_en.md`](../../triton-ascend/real_fft/README_en.md).
 
 ---
 

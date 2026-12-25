@@ -1,10 +1,10 @@
-# Precision Acceptance Report Template
+# Accuracy and Performance Report Template
 
 English | [简体中文](../../zh/develop/precision_acceptance_template.md)
 
-A PR that adds or modifies an operator must include this report in its description. Copy the template below and fill in every item; delete the sections that do not apply and explain why.
+A PR that adds or modifies an operator must include this report in its description. Use one section per operator and report each supported device family, backend and direction separately. Explain exclusions. Count skipped required cases in the denominator and mark them as unverified.
 
-For the precision standard see the [Accuracy Evaluation Standard for Open-Source Ecosystem Operators](https://gitcode.com/cann/opbase/blob/master/docs/en/ops_precision_standard/experimental_standard.md).
+For the precision standard see the [Accuracy Evaluation Standard for Open-Source Ecosystem Operators](https://gitcode.com/cann/opbase/blob/master/docs/en/ops_precision_standard/mixed_tolerance_standard.md).
 
 ---
 
@@ -21,6 +21,8 @@ For the precision standard see the [Accuracy Evaluation Standard for Open-Source
 | `torch` / `torch_npu` version | |
 | tester | |
 | test date | |
+
+Reproduction commands, commit and log links:
 
 ## 2. Baseline Implementation
 
@@ -59,9 +61,11 @@ Fill in one row per dtype and shape combination. **The pass rate must be 100%.**
 | non-contiguous tensor | | | |
 | unsupported dtype / `norm` and other invalid arguments | raises an explicit exception | | |
 
+Accuracy conclusion (passed / required, pass rate, failures and unverified cases):
+
 ## 4. Performance Results
 
-Compared against the baseline implementation at the same shapes.
+Benchmark each operator even if the issue sets no target. Identify the baseline, device and applicable issue or task requirements. Match shape and dtype. Divide baseline latency by operator latency, or operator throughput by baseline throughput. For optimizations, include before-and-after measurements.
 
 | # | shape | dtype | Baseline Latency (ms) | This Operator (ms) | Speedup | Notes |
 |---|-------|-------|-----------------------|--------------------|---------|-------|
@@ -69,7 +73,13 @@ Compared against the baseline implementation at the same shapes.
 
 Measurement notes (warm-up count, iteration count, whether synchronized):
 
+Performance conclusion (gap per workload and compliance with mandatory targets):
+
+If the issue sets no performance target for a case, repeat measurements below 50% of the baseline. If still below 50%, explain the gap, intended workloads and optimization plans. This advisory threshold alone cannot block a merge.
+
 ## 5. Device / Host Memory
+
+Record the method and units and specify whether the peak includes inputs and outputs.
 
 | Item | Baseline | This Operator | Difference |
 |------|----------|---------------|------------|
@@ -100,7 +110,7 @@ Requirement: the full UT set passes and the logs contain no ERROR.
 ## 8. Conclusion
 
 - [ ] precision meets the standard, pass rate 100%
-- [ ] performance meets expectations
+- [ ] performance comparisons are reported and all applicable mandatory targets are met
 - [ ] the full UT set passes and the logs contain no ERROR
 - [ ] open issues are closed, or have a workaround plus a roadmap
 

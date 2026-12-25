@@ -21,7 +21,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from setuptools import setup
+from setuptools import Distribution, setup
 from torch.utils.cpp_extension import BuildExtension
 
 ROOT = Path(__file__).resolve().parent
@@ -29,6 +29,16 @@ ROOT = Path(__file__).resolve().parent
 # AscendC 算子的 pybind 扩展定义在 ascendc/pybind_extensions.py。
 sys.path.insert(0, str(ROOT / "ascendc"))
 from pybind_extensions import build_extensions  # noqa: E402
+from scripts.config import resolve_default_soc  # noqa: E402
+
+
+class TargetDistribution(Distribution):
+    """让 wheel 文件、dist-info 和 METADATA 使用同一发行名，保留 Python 导入路径。"""
+
+    def parse_config_files(self, *args, **kwargs):
+        super().parse_config_files(*args, **kwargs)
+        self.metadata.name = f"cann-{resolve_default_soc()}-oil-gas-ops"
+
 
 # 源码树不保留 oil_gas_ops_prospect/ 目录。whl 按算子名组装，不暴露后端：
 #   oil_gas_ops_prospect                  ← ascendc/pybind/（complex_mul.py、complex64_mul.py、fused_bias_softmax.py）
@@ -38,8 +48,7 @@ from pybind_extensions import build_extensions  # noqa: E402
 #   oil_gas_ops_prospect.complex_addcmul  ← composite-torch/complex_addcmul/
 #   oil_gas_ops_prospect.complex_index_select ← composite-torch/complex_index_select/
 setup(
-    name="oil-gas-ops-prospect",
-    version="0.1.0",
+    distclass=TargetDistribution,
     description="AscendC and Triton-Ascend custom operators for oil & gas exploration",
     packages=[
         "oil_gas_ops_prospect",

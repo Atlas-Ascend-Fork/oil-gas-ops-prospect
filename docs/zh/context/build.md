@@ -13,7 +13,7 @@
 | [编译构建](#编译构建) | 不加 `-u` | 编包到 `output/`；加 `--install` 才安装 |
 | [测试报告](#测试报告) | `-u` | 不编包、不安装；只跑测并写报告 |
 
-`--pkg`、`--install` 不能与 `-u` 同时使用，彼此也不能组合。本仓没有 ops-math 的 `--opapi` / `--opgraph` / `--opkernel`。
+`--pkg`、`--whl`、`--install` 不能与 `-u` 同时使用，彼此也不能组合。本仓没有 ops-math 的 `--opapi` / `--opgraph` / `--opkernel`。
 
 ## 使用方法
 
@@ -58,9 +58,31 @@
 bash build.sh --install [--soc=${soc_version}] [--ops=${op_list}] [-j${n}]
 ```
 
-### 三种入口
+### 构建入口
 
-三种入口互斥，一次只选一种。
+仅支持 `--soc=910b`（A2）和 `--soc=910c`（A3）。显式指定可交叉编译。省略时自动探测本机系列，未探测到设备时默认使用 `910b`，识别到未知系列则报错。CANN 按系列编译，无需指定具体型号。
+
+```bash
+bash build.sh --soc=910b
+bash build.sh --soc=910c --pkg
+bash build.sh --soc=910c --whl
+```
+
+`--whl` 仅构建 Python wheel，复用此前运行 `--pkg` 生成的 OPP 头文件和动态库。在同一工作区内，只要 CANN 版本和目标芯片系列保持不变，就可以切换到其他兼容的 Python、PyTorch 或 torch_npu 环境，分别构建 wheel，无需重新编译 AscendC 算子。若之前只编译了部分算子，请用 `--ops` 指定其中的算子。
+
+缓存和产物按系列及 CANN 版本隔离，wheel 再按 torch_npu 版本分目录。两系列使用相同的导入名 `oil_gas_ops_prospect`，同一 Python 环境只安装其中一种。
+
+### 发布候选包
+
+在构建环境安装打包工具，按目标系列分别构建完整算子清单。
+
+```bash
+python3 -m pip install auditwheel==6.8.2 patchelf
+bash build.sh --release --soc=910b
+bash build.sh --release --soc=910c
+```
+
+`output/release/v<version>/<target>/cann<version>/torchnpu<version>/` 包含 OPP 安装包、wheel 和 `manifest.json`，清单记录版本、算子、外部依赖和 SHA-256。重复构建相同候选包时请另设 `OIL_GAS_OPS_OUTPUT_DIR`。版本取自 `pyproject.toml`（X.Y.Z），auditwheel 根据二进制文件确定 manylinux 标签。运行环境须另行安装匹配的 CANN、OPP、torch 和 torch_npu。构建后仍须按[发布流程](https://gitcode.com/cann/oil-gas-ops-prospect/blob/master/docs/zh/release.md)完成验证、评审和发布。命令不会创建 Git 标签或上传产物。
 
 **单独编译 OPP `.run` 包**
 
@@ -68,7 +90,7 @@ bash build.sh --install [--soc=${soc_version}] [--ops=${op_list}] [-j${n}]
 bash build.sh --pkg
 ```
 
-只调用 `ascendc/build.sh --pkg` 生成 OPP `.run`，写入 `output/<SOC>/`。不编 Python whl，不安装到 CANN。
+只调用 `ascendc/build.sh --pkg` 生成 OPP `.run`，写入 `output/<target>/cann<version>/`。不编 Python whl，不安装到 CANN。
 
 **只编译不安装（默认）**
 
@@ -76,7 +98,7 @@ bash build.sh --pkg
 bash build.sh
 ```
 
-编译 OPP `.run` 与 Python whl，产物写入 `output/`，不执行 `.run` 安装器、也不 `pip install`。顶层 `bash build.sh` 先执行 `build_opp_run`，再执行 `build_python_wheel`；`ascendc/pybind_extensions.py::_vendor_opapi` 优先使用 `ascendc/_work/CustomOp_*/build_out/autogen` 中的头文件和 `ascendc/_work/CustomOp_*/build_out/op_host/libcust_opapi.so`，所以默认顶层构建无需先安装 OPP。只有脱离顶层流程直接执行 `python3 setup.py bdist_wheel` 且工作区无有效 OPP 产物时，才回退到已安装的 CANN vendor 目录，并要求其中已有相应头文件和库。
+编译 OPP `.run` 与 Python whl，产物写入 `output/`，不执行 `.run` 安装器、也不 `pip install`。顶层 `bash build.sh` 先执行 `build_opp_run`，再执行 `build_python_wheel`；`ascendc/pybind_extensions.py::_vendor_opapi` 使用对应目标的 `ascendc/_work/cann<version>/CustomOp_<SOC>/build_out/autogen` 中的头文件和 `ascendc/_work/cann<version>/CustomOp_<SOC>/build_out/op_host/libcust_opapi.so`，所以默认顶层构建无需先安装 OPP。只有脱离顶层流程直接执行 `python3 setup.py bdist_wheel` 且工作区无有效 OPP 产物时，才回退到已安装的 CANN vendor 目录，并要求其中已有相应头文件和库。
 
 **编译并安装**
 
@@ -96,13 +118,14 @@ export LD_LIBRARY_PATH=${ASCEND_HOME_PATH}/opp/vendors/customize/op_api/lib:${AS
 
 | 参数名 | 可选/必选 | 参数说明 |
 |--------|-----------|----------|
+| `--whl` | 可选 | 仅构建 wheel，不可与 `--clean`、`--pkg`、`--install` 或测试组合。 |
 | `--pkg` | 可选 | 只编译 OPP `.run`，不编 whl、不安装。不可与 `--install`、`-u` 同时使用。 |
 | `--install` | 可选 | 编译 `.run` 与 whl，安装后跑冒烟。不可与 `--pkg`、`-u` 同时使用。 |
 | （默认，无上述开关） | — | 编译 `.run` 与 whl 到 `output/`，不安装。 |
-| `--soc=${soc}` | 可选 | 指定 NPU 型号，默认 `Ascend910B1`。每次编译只支持 1 个型号。 |
-| `--ops=${op_list}` | 可选 | 指定待编译的 AscendC 算子，逗号或空格分隔，默认全部。 |
+| `--soc=<target>` | 可选 | 每次构建一个系列，取值为 `910b` 或 `910c`。 |
+| `--ops=${op_list}` | 可选 | 指定待编译的 AscendC 算子，逗号或空格分隔，默认该 SOC 清单内的全部算子。按 manifest 第四列筛选，A3 当前为 `complex_mul`。 |
 | `-j${n}`, `--jobs <N>` | 可选 | 编译线程数，默认 CPU 核数（如 `-j16`）。 |
-| `--clean` | 可选 | 构建前清理 `ascendc/_work` 与 `output/`，然后继续执行所选入口。 |
+| `--clean` | 可选 | 构建前仅清理目标 SOC 的工作目录和产物，然后继续执行所选入口。 |
 | `--skip-tests` | 可选 | 仅配合 `--install`：安装但跳过 whl 冒烟测试。 |
 | `-h`, `--help` | 可选 | 打印帮助；与 `--pkg` / `--install` / `--clean` 组合打印对应分节。 |
 
@@ -115,7 +138,7 @@ bash build.sh --install                             # 编译并安装
 bash build.sh --clean                               # 先清理再编译（默认仍不安装）
 bash build.sh --ops=complex_mul,complex_mul_grad    # 只构建指定算子
 bash build.sh --install --skip-tests                # 安装后跳过冒烟测试
-bash build.sh --soc=Ascend910B1 -j16 --install      # 指定 SOC 与并行度并安装
+bash build.sh --soc=910b -j16 --install      # 指定 SOC 与并行度并安装
 ```
 
 ### 产物位置
@@ -124,23 +147,23 @@ bash build.sh --soc=Ascend910B1 -j16 --install      # 指定 SOC 与并行度并
 
 ```text
 output/
-├── <SOC>/oil_gas_ops_prospect_opp_<os>_<arch>.run   # OPP 算子包
-└── wheels/oil_gas_ops_prospect-*.whl                # Python whl
+├── <target>/cann<version>/cann-<target>-oil-gas-ops_<version>_linux-<arch>.run   # OPP 算子包
+└── <target>/cann<version>/wheels/torchnpu<version>/cann_<target>_oil_gas_ops-*.whl                # Python whl
 ```
 
 设置 `OIL_GAS_OPS_OUTPUT_DIR` 可改变该位置，对 `build.sh`、`ascendc/build.sh --pkg`、`tests/run_whl_tests.sh` 均生效。
 
 | 交付物 | 名称 | 规范 |
 |--------|------|------|
-| Python 分发名 | `oil-gas-ops-prospect` | PEP 508 |
+| Python 分发名 | `cann-<target>-oil-gas-ops` | PEP 508 |
 | import 包名 | `oil_gas_ops_prospect` | PEP 8 |
-| whl | `oil_gas_ops_prospect-<ver>-<py>-<abi>-<plat>.whl` | PEP 427（`-`/`.` 归一为 `_`） |
-| OPP 算子包 | `oil_gas_ops_prospect_opp_<os>_<arch>.run` | CANN `<pkg>_opp_<os>_<arch>.run` |
+| whl | `cann_<target>_oil_gas_ops-<ver>-<py>-<abi>-<plat>.whl` | PEP 427（`-`/`.` 归一为 `_`） |
+| OPP 算子包 | `cann-<target>-oil-gas-ops_<version>_linux-<arch>.run` | CANN |
 | 环境变量前缀 | `OIL_GAS_OPS_` | — |
 
 CANN vendor 目录仍为约定的 `opp/vendors/customize/`。
 
-不需要重新编译 AscendC 算子、只验证已安装的 whl 时：
+以下脚本复用同一型号和 CANN 版本的 OPP 缓存，重新构建并安装 wheel，然后执行冒烟测试。它会替换当前 Python 环境中已有的包。
 
 ```bash
 bash tests/run_whl_tests.sh
@@ -161,7 +184,7 @@ bash ascendc/build.sh list-ops               # 列出 manifest 中的算子
 
 | 参数名 | 可选/必选 | 参数说明 |
 |--------|-----------|----------|
-| `-v`, `--soc-version <SOC>` | 可选 | msopgen SOC 型号，默认 `Ascend910B1`，支持逗号分隔的多型号 |
+| `-v`, `--soc-version <target>` | 可选 | `910b` 或 `910c` |
 | `--ops <ops...>` | 可选 | 算子目录名，可多个或用逗号分隔，默认全部 |
 | `-j`, `--jobs <N>` | 可选 | 编译并行度，默认 CPU 核数 |
 | `-i`, `--install-path <path>` | 可选 | CANN 安装路径，默认自动探测 |
@@ -169,8 +192,8 @@ bash ascendc/build.sh list-ops               # 列出 manifest 中的算子
 | `--package-name <name>` | 可选 | 替换 `.run` 名中的 `custom` 前缀，默认 `oil_gas_ops_prospect` |
 
 ```bash
-bash ascendc/build.sh --pkg -v Ascend910B1 --ops complex_mul complex_mul_grad -j 16
-python3 ascendc/build.py -v Ascend910B1 --ops complex_mul complex_mul_grad   # 等价 Python 入口
+bash ascendc/build.sh --pkg -v 910b --ops complex_mul complex_mul_grad -j 16
+python3 ascendc/build.py -v 910b --ops complex_mul complex_mul_grad   # 等价 Python 入口
 ```
 
 **顶层 CMake**：只覆盖 ophost 侧 tiling 单元测试。AscendC 算子本身不由顶层 CMake 编译，必须经 msopgen 生成工程后再由 `bash build.sh --pkg` 或 `bash ascendc/build.sh --pkg` 编译。
@@ -236,7 +259,7 @@ bash build.sh -u [--ut|--st|--precision|--perf|...] [--ops=${op_list}] [--openso
 | `--noexec` | 可选 | UT-host | 只编译，不执行 |
 | `--cov` | 可选 | UT-host | 打开 `--coverage`；Triton 在已装 pytest-cov 时加 `--cov` |
 | `--gtest_filter=pattern` | 可选 | UT-host | 过滤 gtest |
-| `--clean` | 可选 | — | 跑测前清理 `ascendc/_work` 与 `output/` |
+| `--clean` | 可选 | — | 仅清理 `ascendc/_work/ophost_ut/` |
 
 `--noexec` / `--cov` / `--gtest_filter` / `--report` 只能与测试模式一起用。`--opensource-report` 不能与 `--pkg` / `--install` 组合。
 

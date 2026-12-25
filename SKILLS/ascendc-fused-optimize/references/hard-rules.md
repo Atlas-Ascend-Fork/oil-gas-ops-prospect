@@ -10,4 +10,4 @@
 8. **禁止 `DestroyExecutor` / `ResetExecutor` 热路径。**
 9. **评测在 NPU 上、标杆同设备 Torch 小算子。** 报告不要写主机名、IP、容器名。
 10. **一轮一次主题。** 失败就回退该轮 diff。
-11. **全量 OPP**：kernel/tiling 改动用 `bash ascendc/build.sh --pkg -v Ascend910B1 -j 32`，不要 `--ops` 子集。
+11. **全量 OPP**：kernel/tiling 改动用 `bash ascendc/build.sh --pkg -v 910b -j 32`，不要 `--ops` 子集。

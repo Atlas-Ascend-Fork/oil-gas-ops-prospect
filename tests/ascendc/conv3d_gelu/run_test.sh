@@ -24,9 +24,10 @@ export ACLNN_CACHE_LIMIT="${ACLNN_CACHE_LIMIT:-0}"
 export OIL_GAS_OPS_CONV3D_GELU_IMPL=ascendc
 export OIL_GAS_OPS_REQUIRE_ASCENDC_CONV3D_GELU=1
 
-OUTPUT_DIR="${OIL_GAS_OPS_OUTPUT_DIR:-${ROOT}/output}"
-DEFAULT_RUN="${OUTPUT_DIR}/Ascend910B1/oil_gas_ops_prospect_opp_openEuler_aarch64.run"
-RUN_PKG="${OIL_GAS_OPS_RUN_PKG:-${DEFAULT_RUN}}"
+SOC_HELPER="${SCRIPT_DIR}/../../../ascendc/scripts/soc_ops.py"
+SOC="$(python3 "$SOC_HELPER" detect)"
+export OIL_GAS_OPS_SOC_VERSION="${SOC}"
+RUN_PKG="$(python3 "$SOC_HELPER" run-package "$SOC")"
 
 if [[ -f "${RUN_PKG}" ]]; then
   echo "[1/3] 安装/更新 OPP 包: ${RUN_PKG}"

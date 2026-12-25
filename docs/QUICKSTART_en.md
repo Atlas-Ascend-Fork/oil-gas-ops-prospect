@@ -9,10 +9,10 @@ This page gives the shortest path from environment setup to a running operator. 
 | Item | Requirement |
 |------|-------------|
 | CANN | 9.0.0 official release (Toolkit package + the Ops package for your SoC) |
-| SoC | Ascend 910B (`Ascend910B1`) |
+| SoC | Atlas A2 / 910B (`910b`); Atlas A3 currently `ComplexMul` only (`910c`) |
 | Python | >= 3.10 |
 | Python dependencies | `torch`, `torch-npu`, and **Triton-Ascend 3.2.1** (do not substitute the community `triton` from PyPI) |
-| NPU device | a real 910B; precision, performance and device memory must be verified on real hardware |
+| NPU device | A 910B or 910C matching the build target |
 
 Configure the CANN environment variables:
 
@@ -34,7 +34,9 @@ cd oil-gas-ops-prospect
 Run from the repository root. The default builds without installing:
 
 ```bash
-bash build.sh --pkg      # OPP .run only
+bash build.sh --soc=910c --pkg
+bash build.sh --soc=910c --whl
+bash build.sh --pkg --soc=910b      # OPP .run only
 bash build.sh            # .run and Python whl into output/, no installation
 bash build.sh --install  # build and install, then run the whl smoke test
 ```
@@ -43,8 +45,8 @@ The top-level flow builds the OPP first and then builds the whl from the workspa
 
 `--install` performs, in order:
 
-1. Calls `ascendc/build.sh --pkg` to build the AscendC OPP `.run` package (default `Ascend910B1`, all operators by default).
-2. Installs the generated `oil_gas_ops_prospect_opp_*.run` into the current CANN environment.
+1. Calls `ascendc/build.sh --pkg` to build the AscendC OPP `.run` package (auto-detected model and its operator list).
+2. Installs the generated `cann-*-oil-gas-ops_*.run` into the current CANN environment.
 3. Builds the unified `oil_gas_ops_prospect` whl package.
 4. Installs the whl through `pip`.
 5. Runs the `tests/test_oil_gas_ops_prospect_whl.py` smoke test.
@@ -53,8 +55,8 @@ All artifacts land under `output/` in the repository root:
 
 ```text
 output/
-├── <SOC>/oil_gas_ops_prospect_opp_<os>_<arch>.run   # OPP operator package
-└── wheels/oil_gas_ops_prospect-*.whl                # Python whl
+├── <target>/cann<version>/cann-<target>-oil-gas-ops_<version>_linux-<arch>.run   # OPP operator package
+└── <target>/cann<version>/wheels/torchnpu<version>/cann_<target>_oil_gas_ops-*.whl                # Python whl
 ```
 
 After installation, later shells still need the custom opapi shared library path:
@@ -81,7 +83,7 @@ ur, ui, vr, vi = (torch.randn(4, 1024, device="npu") for _ in range(4))
 wr, wi = complex_mul(ur, ui, vr, vi)
 ```
 
-### Triton-Ascend Real FFT
+### Triton-Ascend Real FFT (910B only)
 
 ```python
 import torch
@@ -103,7 +105,13 @@ For the categories see [`tests/README.md`](../tests/README.md) (Chinese). On a 9
 bash build.sh -u
 ```
 
-Operator precision, performance and device memory on the NPU must be verified on a real 910B.
+On 910C, install the matching OPP and wheel and verify the forward pass.
+
+```bash
+bash build.sh -u --precision --perf --ops=complex_mul
+```
+
+Verify accuracy, performance and device memory on each supported device.
 
 ## Next Steps
 

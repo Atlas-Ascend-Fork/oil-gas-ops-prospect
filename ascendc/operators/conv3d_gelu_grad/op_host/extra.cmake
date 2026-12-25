@@ -16,7 +16,19 @@
 # Conv3DGeluGrad 的 L2 aclnn 接进 cust_opapi。
 # 本文件由 merge 追加到 op_host/CMakeLists.txt 末尾。
 
-get_filename_component(REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../.." ABSOLUTE)
+# CustomOp 会落在 ascendc/_work 或 ascendc/_work/cann<ver>/ 下，不能写死相对层数。
+set(_OG_REPO_PROBE "${CMAKE_CURRENT_SOURCE_DIR}")
+set(REPO_ROOT "")
+foreach(_og_i RANGE 8)
+    get_filename_component(_OG_REPO_PROBE "${_OG_REPO_PROBE}/.." ABSOLUTE)
+    if(EXISTS "${_OG_REPO_PROBE}/ascendc/operators/manifest.tsv")
+        set(REPO_ROOT "${_OG_REPO_PROBE}")
+        break()
+    endif()
+endforeach()
+if(REPO_ROOT STREQUAL "")
+    message(FATAL_ERROR "无法从 ${CMAKE_CURRENT_SOURCE_DIR} 定位仓库根目录")
+endif()
 set(CGG_OPAPI_DIR "${REPO_ROOT}/ascendc/operators/conv3d_gelu_grad/op_host/op_api")
 set(CGG_ACLNN_INC
     ${ASCEND_CANN_PACKAGE_PATH}/${CMAKE_SYSTEM_PROCESSOR}-linux/include

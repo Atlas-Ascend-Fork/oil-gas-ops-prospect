@@ -14,10 +14,10 @@ bash build.sh -u --ophost --gtest_filter="Complex64Mul*:ComplexMul*"
 
 ## 设备
 
-OPP 用 `--soc=Ascend910B1`。`--v` 不是合法参数。两个算子一起打包，只装前向会让反向符号从 `libcust_opapi` 里消失。
+OPP 用 `--soc=910b`。`--v` 不是合法参数。两个算子一起打包，只装前向会让反向符号从 `libcust_opapi` 里消失。
 
 ```bash
-bash build.sh --pkg --soc=Ascend910B1 --ops=complex64_mul,complex64_mul_grad -j 16
+bash build.sh --pkg --soc=910b --ops=complex64_mul,complex64_mul_grad -j 16
 ```
 
 安装到单独的 `--install-path`，不要覆盖系统里其他算子的 customize。运行前设置 `ASCEND_CUSTOM_OPP_PATH`，并把该路径下的 `op_api/lib` 加到 `LD_LIBRARY_PATH` 前面。不要在 `set -u` 之后直接 `source set_env.bash`。

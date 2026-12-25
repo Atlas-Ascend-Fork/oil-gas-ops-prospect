@@ -1,4 +1,4 @@
-# Symptom Index
+# 问题现象索引
 
 有 bench / msprof 再读。只选一张对得上的。
 

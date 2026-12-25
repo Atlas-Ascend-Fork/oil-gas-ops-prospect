@@ -1,4 +1,4 @@
-# keep-mix-bf16
+# 保留 BF16 梯度计算的 MIX 模式
 
 来源：本仓实证 + cannbot Step 3（有核间同步才分析）。
 

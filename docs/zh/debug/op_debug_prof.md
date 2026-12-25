@@ -139,7 +139,7 @@ export LD_LIBRARY_PATH=${ASCEND_HOME_PATH}/opp/vendors/customize/op_api/lib:${AS
 OPP 安装到 `opp/vendors/<vendor_name>/`，默认 `customize`。多个 vendor 时确认 `opp/vendors/config.ini` 含 `customize`。
 
 ```bash
-bash output/Ascend910B1/oil_gas_ops_prospect_opp_*.run --quiet
+bash output/910b/cann9.0.0/cann-*-oil-gas-ops_*.run --quiet
 ```
 
 ### 编译报错：缺少 CANN 内部框架头
@@ -220,7 +220,7 @@ cd tests/ascendc/complex_mul && bash run_test.sh
 
 ### 方式 2：仿真流水图采集
 
-本仓默认 `SOC_VERSION=Ascend910B1`。仿真前把仿真库加入 `LD_LIBRARY_PATH`（按实际 CANN 安装路径与 SOC 目录修改）。本仓实测 `--kernel-name=ComplexMul` 即可命中上板同一核名，不必改成入口符号 `complex_mul`：
+此仿真示例使用 `SOC_VERSION=Ascend910B1`。仿真前把仿真库加入 `LD_LIBRARY_PATH`（按实际 CANN 安装路径与 SOC 目录修改）。本仓实测 `--kernel-name=ComplexMul` 即可命中上板同一核名，不必改成入口符号 `complex_mul`：
 
 ```bash
 export LD_LIBRARY_PATH=${ASCEND_HOME_PATH}/tools/simulator/Ascend910B1/lib:${LD_LIBRARY_PATH}

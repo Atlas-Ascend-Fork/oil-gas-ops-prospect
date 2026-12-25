@@ -6,7 +6,7 @@
 
 | 技能 | 何时用 |
 |---|---|
-| [pr-review](pr-review/SKILL.md) | 检视开启的 PR：Issue、910B 精度/性能/显存、现有能力回归，并给出合入结论 |
+| [pr-review](pr-review/SKILL.md) | 检视开启的 PR：Issue、A2/A3 独立打包、分卡精度/性能/显存、现有能力回归，并给出合入结论 |
 
 ## Triton-Ascend（Helix）
 

@@ -1,20 +1,20 @@
-# Host Staging Cache
+# 在主机侧缓存傅里叶基矩阵及其转置
 
-## Summary
+## 原理
 
-Cache Fourier basis **and** the `(freq_len, n)` transpose used by last-axis irfft / rfft backward. Skip `movedim` + extra `contiguous` when `dim` is already last.
+缓存傅里叶基矩阵及其形状为 `(freq_len, n)` 的转置，供末轴 irfft 和 rfft 反向使用。若 `dim` 已是末轴，跳过 `movedim` 和额外的 `contiguous`。
 
-## Use When
+## 适用场景
 
-- 每 call 有 `basis.transpose(0, 1).contiguous()`。
-- 末轴输入已是 last dim 仍 `movedim(dim, -1).contiguous()`。
+- 每次调用都执行 `basis.transpose(0, 1).contiguous()`。
+- 输入轴已经是末轴，仍执行 `movedim(dim, -1).contiguous()`。
 - 小 shape irfft 峰值显存比 `torch.fft` 高数 MB。
 
-## Avoid When
+## 注意事项
 
 - 改 `make_basis` 公开返回值（必须仍是 4 个 `(n, freq_len)` 矩阵）。
 
-## What To Verify
+## 验证要点
 
 - `tests/triton/real_fft` 里 `make_basis` 解包仍为 4 元组。
 - 往返与 `torch.fft` 相对误差不升。

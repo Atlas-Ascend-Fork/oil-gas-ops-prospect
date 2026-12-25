@@ -148,8 +148,8 @@ oil-gas-ops-prospect/
 │   │   └── invocation/                         #     调用示例
 │   └── en/                                     #   英文文档（逐文件镜像 zh/）
 └── output/                                     # 统一产物目录（构建产生，不纳入版本管理）
-    ├── <SOC>/oil_gas_ops_prospect_opp_<os>_<arch>.run
-    └── wheels/oil_gas_ops_prospect-*.whl
+    ├── <target>/cann<version>/cann-<target>-oil-gas-ops_<version>_linux-<arch>.run
+    └── <target>/cann<version>/wheels/torchnpu<version>/cann_<target>_oil_gas_ops-*.whl
 ```
 
 ## 三类算子后端的分工

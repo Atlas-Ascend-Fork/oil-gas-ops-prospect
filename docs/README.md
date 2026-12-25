@@ -26,7 +26,7 @@ oil-gas-ops-prospect 的完整文档索引。
 |------|------|
 | [编译参数说明](zh/context/build.md) | `build.sh` 的编译构建与测试报告 |
 | [算子开发指南](zh/develop/operator_development_guide.md) | 新增 AscendC / Triton-Ascend / Composite-Torch 算子的步骤、约定与验收 |
-| [精度验收报告模板](zh/develop/precision_acceptance_template.md) | PR 中附带的精度报告格式 |
+| [精度验收与性能验证报告模板](zh/develop/precision_acceptance_template.md) | PR 描述中逐算子填写的精度、性能和峰值显存报告 |
 | [调试与性能分析](zh/debug/op_debug_prof.md) | Host / Kernel 调试与 msProf 性能采集 |
 | [版本发布规范](zh/release.md) | 行业算子仓按需发布与月度评审；版本号、Tag、软件包命名和质量要求 |
 

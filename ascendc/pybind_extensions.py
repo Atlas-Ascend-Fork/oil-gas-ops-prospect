@@ -41,6 +41,7 @@ from pathlib import Path
 import torch
 from torch.utils.cpp_extension import CppExtension
 
+from scripts.config import custom_op_dir, resolve_default_soc, select_ops_for_soc
 from scripts.manifest import list_operator_names
 
 ASCENDC_DIR = Path(__file__).resolve().parent
@@ -52,6 +53,8 @@ SKIP_ENV = "OIL_GAS_OPS_SKIP_EXT"
 OP_FILTER_ENV = "OIL_GAS_OPS_ASCENDC_OPS"
 
 _PYBIND_FAMILY_OPERATORS = {
+    "complex64_mul": {"complex64_mul", "complex64_mul_grad"},
+    "conv3d_gelu": {"conv3d_gelu", "conv3d_gelu_grad"},
     "complex_mul": {"complex_mul", "complex_mul_grad"},
     "fused_bias_softmax": {"fused_bias_softmax", "fused_softmax_grad"},
     "roi_align_rotated": {"roi_align_rotated", "roi_align_rotated_grad"},
@@ -70,7 +73,7 @@ def _torch_npu_include_root() -> Path:
         return Path(torch.__file__).parent / ".." / "torch_npu"
 
 
-def _vendor_opapi() -> tuple[Path, Path]:
+def _vendor_opapi(soc: str) -> tuple[Path, Path]:
     """返回 (aclnn 头目录, libcust_opapi 库目录)。
 
     优先 msopgen 构建工作区（``_work`` 会随 ``build.sh clean`` 清理，
@@ -78,11 +81,12 @@ def _vendor_opapi() -> tuple[Path, Path]:
     （不同 CANN 版本布局略有差异）；均不存在时返回安装布局的默认路径，
     让编译以缺头文件的明确报错终止。
     """
-    for custom_op in sorted((ASCENDC_DIR / "_work").glob("CustomOp_*")):
-        build_out = custom_op / "build_out"
-        headers, libdir = build_out / "autogen", build_out / "op_host"
-        if (libdir / "libcust_opapi.so").is_file() and any(headers.glob("aclnn_*.h")):
-            return headers, libdir
+    build_out = custom_op_dir(soc) / "build_out"
+    headers, libdir = build_out / "autogen", build_out / "op_host"
+    if (libdir / "libcust_opapi.so").is_file() and any(headers.glob("aclnn_*.h")):
+        return headers, libdir
+    if os.environ.get("OIL_GAS_OPS_REQUIRE_BUILD_OPAPI") == "1":
+        raise FileNotFoundError(f"缺少目标 {soc} 的 op_api 构建产物: {build_out}")
     candidates = [
         Path(ASCEND_DIR) / "opp" / "vendors" / "customize" / "op_api",
         Path(ASCEND_DIR) / "vendors" / "customize" / "op_api",
@@ -146,7 +150,10 @@ def build_extensions(relative_to: Path | None = None) -> list[CppExtension]:
 
     base = Path(relative_to).resolve() if relative_to is not None else PYBIND_DIR
     torch_npu_root = _torch_npu_include_root()
-    opapi_include, opapi_lib = _vendor_opapi()
+    soc = resolve_default_soc()
+    requested = _selected_ops_from_env()
+    selected = select_ops_for_soc(soc, sorted(requested or ()), default_all=requested is None)
+    opapi_include, opapi_lib = _vendor_opapi(soc)
 
     include_dirs = [
         str(CSRC_DIR / "_common"),
@@ -164,7 +171,7 @@ def build_extensions(relative_to: Path | None = None) -> list[CppExtension]:
     libraries = ["cust_opapi", "ascendcl", "nnopbase", "opapi", "torch_npu"]
 
     extensions = []
-    extension_dirs = _filter_extension_dirs(discover(), _selected_ops_from_env())
+    extension_dirs = _filter_extension_dirs(discover(), set(selected) if selected else None)
     for op_dir in extension_dirs:
         sources = sorted(op_dir.glob("*.cpp"))
         extensions.append(

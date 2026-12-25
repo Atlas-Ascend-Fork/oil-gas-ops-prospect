@@ -19,24 +19,34 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import subprocess
 import sys
+import tempfile
+from importlib.metadata import version
 from pathlib import Path
 
 # ``scripts`` resolves because Python puts this script's directory (ascendc/) at
 # the head of sys.path; build.py is always invoked as ``python3 <...>/build.py``
 # (see ascendc/build.sh and the repo-root build.sh), never imported as a library.
-from scripts.cann_env import run_in_cann_shell
+from scripts.cann_env import resolve_cann_root, run_in_cann_shell
 from scripts.config import (
     DEFAULT_PACKAGE_NAME,
     DEFAULT_VENDOR_NAME,
     OUTPUT_DIR,
     REPO_ROOT,
-    SUPPORTED_SOC_VERSIONS,
+    SOC_TARGETS,
+    artifact_dir,
+    custom_op_dir,
+    resolve_soc,
     WORK_ROOT,
+    ensure_private_dir,
     ensure_private_work_root,
+    operators_for_soc,
+    ops_arg_is_all,
+    select_ops_for_soc,
     write_dummy_op_ir_json,
 )
 from scripts.manifest import list_operator_names
@@ -44,6 +54,7 @@ from scripts.merge_operators import merge_operators
 from scripts.patch_op_host import append_op_host_extra_cmake, patch_op_host_includes
 from scripts.patch_package import patch_package_config, renamed_run_filename
 from scripts.patch_presets import patch_presets
+from scripts.version import repo_version
 
 
 def _default_jobs() -> int:
@@ -56,9 +67,9 @@ def _default_jobs() -> int:
 _EPILOG = """
 示例:
   bash build.sh --pkg
-  bash build.sh --pkg -v Ascend910B1 --ops complex_mul complex_mul_grad
+  bash build.sh --pkg -v 910b --ops complex_mul complex_mul_grad
   bash build.sh -u --ophost
-  python3 build.py -v Ascend910B1 --ops complex_mul
+  python3 build.py -v 910b --ops complex_mul
   python3 build.py clean
   python3 build.py list-ops
 """
@@ -105,8 +116,7 @@ def _add_package_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--package-name",
         default=DEFAULT_PACKAGE_NAME,
-        help=f".run 文件名前缀，替换默认名中的 custom（默认 {DEFAULT_PACKAGE_NAME}，"
-        f"如 custom_opp_<os>_<arch>.run → {DEFAULT_PACKAGE_NAME}_opp_<os>_<arch>.run）",
+        help=f".run 发布包名称（默认 {DEFAULT_PACKAGE_NAME}）",
     )
 
 
@@ -116,6 +126,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=_EPILOG,
     )
+    parser.add_argument("--wheel", action="store_true", help="同时构建对应 SOC 的 wheel")
     _add_target_args(parser)
     _add_toolchain_args(parser)
     _add_package_args(parser)
@@ -123,33 +134,25 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "command",
         nargs="?",
         default="build",
-        choices=("build", "clean", "list-ops", "ut-ophost"),
+        choices=("build", "wheel", "clean", "list-ops", "ut-ophost"),
         help="子命令（默认 build）",
     )
     return parser.parse_args(argv)
 
 
 def resolve_ops(ops_arg: list[str] | None) -> list[str]:
-    if ops_arg is None or len(ops_arg) == 0:
-        return list_operator_names()
-    if len(ops_arg) == 1 and ops_arg[0] in ("all", ""):
+    if ops_arg_is_all(ops_arg):
         return list_operator_names()
     result: list[str] = []
-    for item in ops_arg:
+    for item in ops_arg or []:
         result.extend(p.strip() for p in item.split(",") if p.strip())
     if not result:
         raise SystemExit("错误: 未选中任何算子")
     return result
 
 
-def validate_soc(soc: str) -> None:
-    if soc not in SUPPORTED_SOC_VERSIONS:
-        supported = " ".join(SUPPORTED_SOC_VERSIONS)
-        raise SystemExit(f"[ERROR] SOC_VERSION '{soc}' 不在支持列表: [{supported}]")
-
-
 def parse_soc_list(soc_version: str) -> list[str]:
-    return [s.strip() for s in soc_version.split(",") if s.strip()]
+    return [resolve_soc(s) for s in soc_version.split(",") if s.strip()]
 
 
 def find_run_package(custom_op: Path) -> Path:
@@ -170,24 +173,24 @@ def build_one_soc(
     vendor_name: str,
     package_name: str,
 ) -> Path:
-    validate_soc(soc)
-    custom_op = WORK_ROOT / f"CustomOp_{soc}"
-    out_dir = OUTPUT_DIR / soc
-    ensure_private_work_root()
+    custom_op = custom_op_dir(soc)
+    ensure_private_dir(custom_op.parent)
+    out_dir = artifact_dir(soc)
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    unit = SOC_TARGETS[soc][0]
     print(f"\n========== SOC: {soc} ==========")
-    print(f"[1/3] msopgen gen (dummy 脚手架, ai_core-{soc})...")
+    print(f"[1/3] msopgen gen (dummy 脚手架, ai_core-{unit})...")
     if custom_op.exists():
         shutil.rmtree(custom_op)
 
-    dummy_json = write_dummy_op_ir_json()
+    dummy_json = write_dummy_op_ir_json(custom_op.parent / f".{soc}.json")
     run_in_cann_shell(
-        f'msopgen gen -i "{dummy_json}" -c "ai_core-{soc}" -lan cpp -out "{custom_op}"',
+        f'msopgen gen -i "{dummy_json}" -c "ai_core-{unit}" -lan cpp -out "{custom_op}"',
         install_path=install_path,
     )
 
-    patch_presets(custom_op, soc)
+    patch_presets(custom_op, unit)
     patch_package_config(custom_op, vendor_name, package_name)
 
     print(f"[2/3] 合并算子: {' '.join(selected_ops)}...")
@@ -203,11 +206,32 @@ def build_one_soc(
     )
 
     run_pkg = find_run_package(custom_op)
-    dest_name = renamed_run_filename(run_pkg.name, package_name)
-    dest = out_dir / dest_name
+    dest = out_dir / renamed_run_filename(run_pkg.name, package_name, soc, repo_version())
     shutil.copy2(run_pkg, dest)
+    (custom_op / "selected_ops.json").write_text(json.dumps(selected_ops), encoding="utf-8")
     print(f"产物: {dest}")
     return dest
+
+
+def build_wheel(soc: str, ops: list[str]) -> None:
+    record = custom_op_dir(soc) / "selected_ops.json"
+    if not record.is_file() or not set(ops).issubset(json.loads(record.read_text(encoding="utf-8"))):
+        raise SystemExit(f"缺少匹配的 OPP 构建结果，请先执行 bash build.sh --pkg --soc={soc} 并包含所需算子")
+    wheel_dir = artifact_dir(soc) / "wheels" / f"torchnpu{version('torch-npu')}"
+    wheel_dir.mkdir(parents=True, exist_ok=True)
+    env = dict(
+        os.environ,
+        OIL_GAS_OPS_SOC_VERSION=soc,
+        OIL_GAS_OPS_ASCENDC_OPS=",".join(ops),
+        OIL_GAS_OPS_REQUIRE_BUILD_OPAPI="1",
+    )
+    # 每次使用空目录，避免 setuptools 将上一次其他 SOC 或子集的扩展带入 wheel。
+    with tempfile.TemporaryDirectory(dir=WORK_ROOT) as tmp:
+        subprocess.run(
+            [sys.executable, "setup.py", "egg_info", "--egg-base", tmp, "build", "--build-base", tmp,
+             "bdist_wheel", "--skip-build", "--dist-dir", str(wheel_dir)],
+            cwd=REPO_ROOT, env=env, check=True,
+        )
 
 
 def cmd_build(args: argparse.Namespace) -> None:
@@ -215,23 +239,36 @@ def cmd_build(args: argparse.Namespace) -> None:
         raise SystemExit("错误: 必须指定 -v/--soc-version（与 install.sh 相同）")
 
     selected_ops = resolve_ops(args.ops)
+    default_all = ops_arg_is_all(args.ops)
     for soc in parse_soc_list(args.soc_version):
+        soc_ops = select_ops_for_soc(soc, selected_ops, default_all=default_all)
+        if soc_ops != selected_ops:
+            print(f"[soc] {soc} 使用算子清单: {' '.join(soc_ops)}", flush=True)
+        if args.command == "wheel":
+            build_wheel(soc, soc_ops)
+            continue
         build_one_soc(
             soc,
-            selected_ops,
+            soc_ops,
             install_path=args.install_path,
             jobs=args.jobs,
             vendor_name=args.vendor_name,
             package_name=args.package_name,
         )
+        if args.wheel:
+            build_wheel(soc, soc_ops)
     print(f"\n全部完成。产物目录: {OUTPUT_DIR}/")
 
 
-def cmd_clean() -> None:
-    for d in (WORK_ROOT, OUTPUT_DIR):
-        if d.exists():
-            shutil.rmtree(d)
-    print(f"已清理 {WORK_ROOT}/ {OUTPUT_DIR}/")
+def cmd_clean(soc: str | None = None) -> None:
+    if soc is not None:
+        paths = (custom_op_dir(soc), artifact_dir(soc))
+    else:
+        paths = (WORK_ROOT, OUTPUT_DIR)
+    for path in paths:
+        if path.exists():
+            shutil.rmtree(path)
+            print(f"已清理 {path}")
     ensure_private_work_root()
 
 
@@ -239,6 +276,10 @@ def cmd_list_ops() -> None:
     print("manifest 算子:")
     for name in list_operator_names():
         print(f"  {name}")
+
+    print("按机型默认交付:")
+    for soc in SOC_TARGETS:
+        print(f"  {soc}: {' '.join(operators_for_soc(soc) or ())}")
 
 
 def cmd_ut_ophost(args: argparse.Namespace) -> None:
@@ -284,9 +325,11 @@ def cmd_ut_ophost(args: argparse.Namespace) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    if args.install_path or (args.command in ("build", "wheel") and not os.environ.get("ASCEND_HOME_PATH")):
+        os.environ["ASCEND_HOME_PATH"] = str(resolve_cann_root(args.install_path))
     try:
         if args.command == "clean":
-            cmd_clean()
+            cmd_clean(args.soc_version)
         elif args.command == "list-ops":
             cmd_list_ops()
         elif args.command == "ut-ophost":

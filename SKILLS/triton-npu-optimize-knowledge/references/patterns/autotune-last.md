@@ -1,15 +1,15 @@
-# Autotune Last
+# 何时启用自动调优
 
-## Summary
+## 原理
 
-Helix 默认对自由 `BLOCK_*` 走 `triton.autotune`。本仓库 910B FFT 已有公式 cap + 失败减半缓存；先穷尽这两层。真要 autotune：`key` 必须含 `n` / `rows` / `freq_len`，搜索面是 `BLOCK_*` 不是 GPU 的 `num_warps`。
+910B FFT 先按公式限制分块大小，编译失败时将分块减半并缓存结果。两种方法都不足时，再用 `triton.autotune` 搜索 `BLOCK_*`。缓存键须包含 `n`、`rows` 和 `freq_len`，无需搜索 GPU 参数 `num_warps`。
 
-## Use When
+## 适用场景
 
 - 结构稳定，且手工扫 128/256/512 仍有稳定差距。
-- 编译次数可接受（autotune 会成倍拉长首 call）。
+- 编译次数可接受（autotune 会成倍拉长首次调用）。
 
-## Avoid When
+## 注意事项
 
 - 小形态还在吃 launch / host。
 - 没有 reset 语义的原地缓冲（本算子输出是新分配，这项较松）。

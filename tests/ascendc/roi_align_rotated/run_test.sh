@@ -18,7 +18,7 @@
 #
 #   bash run_test.sh
 #   bash run_test.sh --mode perf
-#   OIL_GAS_OPS_RUN_PKG=/path/to/oil_gas_ops_prospect_opp_*.run bash run_test.sh
+#   OIL_GAS_OPS_RUN_PKG=/path/to/cann-910b-oil-gas-ops_0.1.0_linux-aarch64.run bash run_test.sh
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -27,11 +27,10 @@ export LD_LIBRARY_PATH="${ASCEND_HOME_PATH}/opp/vendors/customize/op_api/lib:${A
 # CANN 9 的 aclnn 执行器/输出地址缓存会干扰多 shape 连续调用，必须在 Python 启动前关闭。
 export ACLNN_CACHE_LIMIT=0
 
-OUTPUT_DIR="${OIL_GAS_OPS_OUTPUT_DIR:-${SCRIPT_DIR}/../../../output}"
-RUN_PKG="${OIL_GAS_OPS_RUN_PKG:-}"
-if [[ -z "${RUN_PKG}" ]]; then
-  RUN_PKG="$(ls -t "${OUTPUT_DIR}"/Ascend910B3/*_opp_*.run "${OUTPUT_DIR}"/Ascend910B1/*_opp_*.run 2>/dev/null | head -1 || true)"
-fi
+SOC_HELPER="${SCRIPT_DIR}/../../../ascendc/scripts/soc_ops.py"
+SOC="$(python3 "$SOC_HELPER" detect)"
+export OIL_GAS_OPS_SOC_VERSION="${SOC}"
+RUN_PKG="$(python3 "$SOC_HELPER" run-package "$SOC")"
 
 if [[ -n "${RUN_PKG}" && -f "${RUN_PKG}" ]]; then
   echo "[1/2] 安装/更新 OPP 包: ${RUN_PKG}"

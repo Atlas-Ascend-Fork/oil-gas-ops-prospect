@@ -177,6 +177,7 @@ extern "C" __global__ __aicore__ void conv3d_gelu_grad(GM_ADDR z, GM_ADDR grad_y
                                                        GM_ADDR tiling)
 {
     KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_AIV_ONLY);
+    REGISTER_TILING_DEFAULT(Conv3DGeluGradTilingData);
     (void)workspace;
     if (TILING_KEY_IS(0)) {
         Conv3DGeluGradTilingData tilingData;

@@ -42,7 +42,9 @@ def complex_mul(
 ) -> tuple[torch.Tensor, torch.Tensor]
 ```
 
-复数逐点乘 \((u_r, u_i) \cdot (v_r, v_i) \rightarrow (w_r, w_i)\)。`torch.autograd.Function` 封装，反向由 OPP 算子 `ComplexMulGrad` 承担；Python **没有** 单独的 `complex_mul_grad` 公开函数。
+复数逐点乘 \((u_r, u_i) \cdot (v_r, v_i) \rightarrow (w_r, w_i)\)。Python 通过 `torch.autograd.Function` 提供反向传播，没有单独的 `complex_mul_grad` 公开函数。
+
+910B 全量包提供 `ComplexMulGrad`。910C 仅提供 AscendC 前向。Python 在缺少反向算子时默认使用 PyTorch 计算梯度。选择 AscendC 路径并设置 `OIL_GAS_OPS_REQUIRE_ASCENDC_COMPLEX_MUL=1` 时，反向调用会报错。
 
 | 参数 | 类型 | 说明 |
 |------|------|------|
@@ -749,7 +751,7 @@ TensorMask `SwapAlign2Nat`。`x [N,C,H,W]` 且 `C` 为完全平方数；返回
 | 接口 | OpType | 张量（顺序） | 说明 |
 |------|--------|--------------|------|
 | `aclnnComplexMul` / `aclnnComplexMulGetWorkspaceSize` | `ComplexMul` | `ur, ui, vr, vi → wr, wi` | 全部 `float32` / `ND`，同 shape |
-| `aclnnComplexMulGrad` / `aclnnComplexMulGradGetWorkspaceSize` | `ComplexMulGrad` | `gwr, gwi, ur, ui, vr, vi → gur, gui, gvr, gvi` | 全部 `float32` / `ND`，同 shape |
+| `aclnnComplexMulGrad` / `aclnnComplexMulGradGetWorkspaceSize` | `ComplexMulGrad` | `gwr, gwi, ur, ui, vr, vi → gur, gui, gvr, gvi` | 全部 `float32` / `ND`，同 shape （仅 910B）|
 | `aclnnComplex64Mul` / `aclnnComplex64MulGetWorkspaceSize` | `Complex64Mul` | `u, v → w` | 全部 `complex64` / `ND`，同 shape |
 | `aclnnComplex64MulGrad` / `aclnnComplex64MulGradGetWorkspaceSize` | `Complex64MulGrad` | `gw, u, v → gu, gv` | 全部 `complex64` / `ND`，同 shape；`gu`、`gv` 为两个独立输出 |
 | `aclnnFusedBiasSoftmax` / `aclnnFusedBiasSoftmaxGetWorkspaceSize` | `FusedBiasSoftmax` | `x, bias1, bias2 → y` | `bias1`/`bias2` 可为 `nullptr`；`y` 可与 `x` 别名 |

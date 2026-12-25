@@ -8,7 +8,7 @@
 
 | 名称 / OpType | 后端 | aclnn / Python | 源码 | 功能 | dtype / format | 支持 SoC |
 |---------------|------|----------------|------|------|----------------|----------|
-| `ComplexMul` | AscendC | `aclnnComplexMul` / `complex_mul` | [`ascendc/operators/complex_mul/`](../../ascendc/operators/complex_mul/) | 复数逐点乘 | `float32` / `ND` | Ascend 910B |
+| `ComplexMul` | AscendC | `aclnnComplexMul` / `complex_mul` | [`ascendc/operators/complex_mul/`](../../ascendc/operators/complex_mul/) | 复数逐点乘 | `float32` / `ND` | Ascend 910B；Atlas A3（`Ascend910_93`） |
 | `ComplexMulGrad` | AscendC | `aclnnComplexMulGrad`（反向由 `complex_mul` 的 autograd 调用） | [`ascendc/operators/complex_mul_grad/`](../../ascendc/operators/complex_mul_grad/) | `ComplexMul` 的反向 | `float32` / `ND` | Ascend 910B |
 | `Complex64Mul` | AscendC | `aclnnComplex64Mul` / `complex64_mul` | [`ascendc/operators/complex64_mul/`](../../ascendc/operators/complex64_mul/) | 交错 `complex64` 逐点乘，替换 `u * v` | `complex64` / `ND` | Ascend 910B |
 | `Complex64MulGrad` | AscendC | `aclnnComplex64MulGrad`（反向由 `complex64_mul` 的 autograd 调用） | [`ascendc/operators/complex64_mul_grad/`](../../ascendc/operators/complex64_mul_grad/) | `Complex64Mul` 的反向 | `complex64` / `ND` | Ascend 910B |
@@ -76,8 +76,9 @@ w_i &= u_r v_i + u_i v_r
 - 切分算法在 `op_host/complex_mul_tiling_core.h`，由 [`tests/ut/op_host/complex_mul/test_complex_mul_tiling.cpp`](../../tests/ut/op_host/complex_mul/test_complex_mul_tiling.cpp) 覆盖。
 - Python 默认走 PyTorch 参考实现；仅当张量在 NPU 且 `OIL_GAS_OPS_COMPLEX_MUL_IMPL` 为 `ascendc` / `auto` 时调用本算子。
 - 精度验收：相对误差默认阈值 `1e-5`（见 [`tests/ascendc/complex_mul/`](../../tests/ascendc/complex_mul/)）。
+- SoC：Atlas A2 / 910B 已验证；Atlas A3（`Ascend910_93` 系列）当前仅交付本算子。
 
-Python 侧没有单独的 `complex_mul_grad` 函数；反向由 `complex_mul` 的 `torch.autograd.Function` 调用 `ComplexMulGrad`。
+910B 全量包提供 `ComplexMulGrad`。910C 仅提供 AscendC 前向。Python 在缺少反向算子时默认使用 PyTorch 计算梯度。选择 AscendC 路径并设置 `OIL_GAS_OPS_REQUIRE_ASCENDC_COMPLEX_MUL=1` 时，反向调用会报错。
 
 ---
 

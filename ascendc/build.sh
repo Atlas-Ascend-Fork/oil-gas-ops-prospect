@@ -16,20 +16,16 @@
 
 # AscendC 构建入口（对齐 ops-nn / ops-transformer 用法）
 #
-#   bash build.sh --pkg                 # 编译并打包 OPP .run → <repo>/output/<SOC>/
+#   bash build.sh --pkg                 # 编译并打包 OPP .run → <repo>/output/<target>/cann<version>/
 #   bash build.sh -u --ophost           # 编译并运行 ophost 侧 UT
 #
 # 兼容旧用法：
-#   bash build.sh -v Ascend910B1 --ops complex_mul complex_mul_grad
+#   bash build.sh -v 910b --ops complex_mul complex_mul_grad
 #   bash build.sh clean | list-ops
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-OUTPUT_DIR="${REPO_ROOT}/output"
 BUILD_PY="${SCRIPT_DIR}/build.py"
-DEFAULT_SOC="Ascend910B1"
-
 MODE=""
 UT_TARGET=""
 HAS_SOC=0
@@ -45,7 +41,7 @@ Usage:
   bash build.sh list-ops                     List operators in manifest
 
 Options (forwarded to build.py when packaging):
-  -v, --soc-version <SOC>   msopgen SOC, default: Ascend910B1
+  -v, --soc-version <SOC>   910b or 910c, default: detect NPU, else 910b
   --ops <ops...>            operator names (default: all)
   -j, --jobs <N>            compile parallelism
   --vendor-name <name>      OPP vendor dir name
@@ -53,7 +49,7 @@ Options (forwarded to build.py when packaging):
 
 Examples:
   bash build.sh --pkg
-  bash build.sh --pkg -v Ascend910B1 --ops complex_mul complex_mul_grad -j 16
+  bash build.sh --pkg -v 910b --ops complex_mul complex_mul_grad -j 16
   bash build.sh -u --ophost
 EOF
 }
@@ -94,26 +90,25 @@ done
 run_pkg() {
   local args=()
   if [[ "${HAS_SOC}" -eq 0 ]]; then
-    args+=("-v" "${DEFAULT_SOC}")
+    local soc
+    soc="$(python3 "${SCRIPT_DIR}/scripts/soc_ops.py" detect)"
+    args+=("-v" "${soc}")
   fi
   if [[ ${#FORWARD_ARGS[@]} -gt 0 ]]; then
     args+=("${FORWARD_ARGS[@]}")
   fi
+  [[ -n "${MODE}" ]] || args+=("--wheel")
   echo "[build.sh] packaging via: python3 build.py ${args[*]}"
   python3 "${BUILD_PY}" "${args[@]}"
-}
 
-build_wheel() {
-  # 与根目录 build.sh 的 build_python_wheel 一致：whl 落 <repo>/output/wheels/
-  local repo_root wheel_dir
-  repo_root="$(cd "${SCRIPT_DIR}/.." && pwd)"
-  wheel_dir="${repo_root}/output/wheels"
-  echo "[build.sh] building wheel via: python3 setup.py bdist_wheel --dist-dir ${wheel_dir}"
-  (
-    cd "${repo_root}"
-    python3 setup.py bdist_wheel --dist-dir "${wheel_dir}"
-    rm -rf build ./*.egg-info
-  )
+  # GitCode PR 使用目标分支的工作流。旧版无参数调用只收集 *_opp_*.run。
+  # 新工作流显式传入 -v，普通构建和发布构建不生成兼容副本。
+  if [[ "$HAS_SOC" == 0 && -z "$MODE" && "${task_name:-}" =~ ^Compile_Ascend_(ARM|X86)$ ]]; then
+    local installer
+    installer="$(OIL_GAS_OPS_RUN_PKG= python3 "$SCRIPT_DIR/scripts/soc_ops.py" run-package "$soc")"
+    bash "$SCRIPT_DIR/../scripts/verify_opp_package.sh" "$installer"
+    cp "$installer" "$(dirname "$installer")/oil_gas_ops_prospect_opp_linux-$(uname -m).run"
+  fi
 }
 
 run_ut() {
@@ -145,7 +140,6 @@ case "${MODE}" in
   "")
     # 无参数 = 编译 .run 与 whl，不安装
     run_pkg
-    build_wheel
     ;;
   *)
     echo "未知模式: ${MODE}" >&2

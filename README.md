@@ -22,7 +22,7 @@ oil-gas-ops-prospect 是面向**油气勘探**（oil & gas exploration）领域�
 |-----------|----------|
 | [9.0.0 官方版本](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.0.0) | 2026/04/30 |
 
-本仓库需要安装 **Toolkit 包**、对应 SoC 的 **Ops 包**，以及与 CANN 配套的 **Triton-Ascend**（已验证 `triton-ascend==3.2.1`）。当前面向 **Ascend 910B**（`Ascend910B1`）。完整的安装步骤、SoC 支持矩阵与环境变量配置见[环境部署](docs/zh/context/quick_install.md)。
+本仓库需要安装 **Toolkit 包**、对应 SoC 的 **Ops 包**，以及与 CANN 配套的 **Triton-Ascend**（已验证 `triton-ascend==3.2.1`）。AscendC 算子在 **Atlas A2 / 910B** 上交付全部已注册算子；**Atlas A3** 当前仅交付 `ComplexMul`。完整的安装步骤、SoC 支持矩阵与环境变量配置见[环境部署](docs/zh/context/quick_install.md)。
 
 ## ⬇️ 源码下载
 
@@ -35,7 +35,15 @@ cd oil-gas-ops-prospect
 
 ### 编译与安装
 
-仓库根目录提供三种构建入口。
+仅支持 `--soc=910b`（A2）和 `--soc=910c`（A3）。显式指定可交叉编译。省略时自动探测本机系列，未探测到设备时默认使用 `910b`，识别到未知系列则报错。CANN 按系列编译，无需指定具体型号。
+
+```bash
+bash build.sh --soc=910b
+bash build.sh --soc=910c --pkg
+bash build.sh --soc=910c --whl
+```
+
+`--whl` 仅构建 Python wheel，复用此前运行 `--pkg` 生成的 OPP 头文件和动态库。在同一工作区内，只要 CANN 版本和目标芯片系列保持不变，就可以切换到其他兼容的 Python、PyTorch 或 torch_npu 环境，分别构建 wheel，无需重新编译 AscendC 算子。若之前只编译了部分算子，请用 `--ops` 指定其中的算子。
 
 **单独编译 OPP `.run` 包**
 
@@ -43,7 +51,7 @@ cd oil-gas-ops-prospect
 bash build.sh --pkg
 ```
 
-只编译 AscendC OPP `.run`，写入 `output/<SOC>/`，不编 Python whl，也不安装。
+只编译 AscendC OPP `.run`，写入 `output/<target>/cann<version>/`，不编 Python whl，也不安装。
 
 **只编译不安装**
 
@@ -65,8 +73,8 @@ bash build.sh --install
 
 ```text
 output/
-├── <SOC>/oil_gas_ops_prospect_opp_<os>_<arch>.run   # OPP 算子包
-└── wheels/oil_gas_ops_prospect-*.whl                # Python whl
+├── <target>/cann<version>/cann-<target>-oil-gas-ops_<version>_linux-<arch>.run   # OPP 算子包
+└── <target>/cann<version>/wheels/torchnpu<version>/cann_<target>_oil_gas_ops-*.whl                # Python whl
 ```
 
 安装完成后，后续 shell 中需要保留自定义 opapi 动态库路径：
@@ -81,10 +89,11 @@ export LD_LIBRARY_PATH=${ASCEND_HOME_PATH}/opp/vendors/customize/op_api/lib:${AS
 bash build.sh --help                                # 查看全部选项
 bash build.sh --pkg -h                              # Package Options
 bash build.sh -u -h                                 # Test Options
-bash build.sh --clean                               # 先清理再构建（可与上面组合）
+bash build.sh --clean                               # 清理当前 CANN 和型号的缓存与产物再构建，不可与 --whl 组合
 bash build.sh --ops=complex_mul,complex_mul_grad    # 只构建指定算子
 bash build.sh --install --skip-tests                # 安装后跳过 whl 冒烟测试
-bash build.sh --soc=Ascend910B1 -j16                # 指定 SOC 与并行度
+bash build.sh --soc=910b -j16                # 指定 A2 SOC 与并行度
+bash build.sh --soc=910c --ops=complex_mul  # A3 当前仅构建 ComplexMul
 ```
 
 完整的构建入口与参数说明见[编译参数说明](docs/zh/context/build.md)。
@@ -114,10 +123,10 @@ bash build.sh -u --st                            # ST：多 shape aclnn
 bash build.sh -u --precision                     # 精度
 bash build.sh -u --perf                          # 性能
 
-bash tests/run_whl_tests.sh                      # 只验证已安装的 whl
+bash tests/run_whl_tests.sh                      # 用现有 OPP 缓存重建并安装 wheel，运行冒烟测试
 ```
 
-算子在 NPU 上的精度、性能、显存必须在真实 910B 上验证通过。问题定位见[调试与性能分析](docs/zh/debug/op_debug_prof.md)。
+精度、性能和显存须在各自声明支持的真机上分别验证。问题定位见[调试与性能分析](docs/zh/debug/op_debug_prof.md)。
 
 ## 📖 接口支持清单
 
@@ -125,7 +134,7 @@ bash tests/run_whl_tests.sh                      # 只验证已安装的 whl
 
 | 名称 / OpType | 后端 / 交付物 | 功能 | dtype / format |
 |---------------|---------------|------|----------------|
-| [`ComplexMul`](ascendc/operators/complex_mul/) | AscendC / OPP `.run`（AIV-only） | 复数逐点乘：`(ur, ui), (vr, vi) -> (wr, wi)` | `float32` / `ND`，全部张量同 shape |
+| [`ComplexMul`](ascendc/operators/complex_mul/) | AscendC / OPP `.run`（AIV-only） | 复数逐点乘：`(ur, ui), (vr, vi) -> (wr, wi)` | `float32` / `ND`，全部张量同 shape。A2 全量；A3 当前仅此算子 |
 | [`ComplexMulGrad`](ascendc/operators/complex_mul_grad/) | AscendC / OPP `.run`（AIV-only） | `ComplexMul` 的反向 | `float32` / `ND`，全部张量同 shape |
 | [`Complex64Mul`](ascendc/operators/complex64_mul/) | AscendC / OPP `.run`（AIV-only） | 交错 `complex64` 逐点乘：`u * v -> w`，替换同设备复数 `a * b` | `complex64` / `ND`，全部张量同 shape |
 | [`Complex64MulGrad`](ascendc/operators/complex64_mul_grad/) | AscendC / OPP `.run`（AIV-only） | `Complex64Mul` 的反向 | `complex64` / `ND`，全部张量同 shape |

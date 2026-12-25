@@ -1,4 +1,4 @@
-# double-buffer-softmax
+# Softmax 双缓冲
 
 来源：cannbot `elementwise/double_buffer_design.md` + perf-optimize Step 4 memory bound。
 

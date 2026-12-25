@@ -229,11 +229,11 @@ def check_pkg() -> int:
     text = (proc.stdout or "") + (proc.stderr or "")
     if proc.returncode != 0:
         return _fail(f"build.sh -h rc={proc.returncode}")
-    for token in ("--soc", "--ops", "-j", "--pkg", "--install"):
+    for token in ("--soc", "--ops", "-j", "--pkg", "--whl", "--install", "--release"):
         if token not in text:
             return _fail(f"build.sh -h missing {token}")
-    runs = _glob_count(REPO_ROOT / "output", "**/*_opp_*.run")
-    wheels = _glob_count(REPO_ROOT / "output" / "wheels", "oil_gas_ops_prospect-*.whl")
+    runs = _glob_count(REPO_ROOT / "output", "**/cann-*-oil-gas-ops_*.run")
+    wheels = _glob_count(REPO_ROOT / "output", "**/cann_*_oil_gas_ops-*.whl")
     print(f"PASS build.sh -h options ok; opp_run={runs} wheel={wheels}")
     return 0
 

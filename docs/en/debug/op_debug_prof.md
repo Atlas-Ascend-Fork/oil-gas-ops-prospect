@@ -139,7 +139,7 @@ The aclnn name of a custom operator follows the OpType. Here `ComplexMul` maps t
 The OPP installs into `opp/vendors/<vendor_name>/`, `customize` by default. With multiple vendors, make sure `opp/vendors/config.ini` contains `customize`.
 
 ```bash
-bash output/Ascend910B1/oil_gas_ops_prospect_opp_*.run --quiet
+bash output/910b/cann9.0.0/cann-*-oil-gas-ops_*.run --quiet
 ```
 
 ### Build Error: Missing CANN Internal Framework Headers
@@ -220,7 +220,7 @@ cd tests/ascendc/complex_mul && bash run_test.sh
 
 ### Method 2: Simulated Pipeline Collection
 
-This repository defaults to `SOC_VERSION=Ascend910B1`. Before simulating, add the simulator library to `LD_LIBRARY_PATH` (adjust for your CANN installation path and SOC directory). Measured here, `--kernel-name=ComplexMul` matches the same kernel name as the on-device run, so there is no need to use the entry symbol `complex_mul`:
+This simulation example uses `SOC_VERSION=Ascend910B1`. Before simulating, add the simulator library to `LD_LIBRARY_PATH` (adjust for your CANN installation path and SOC directory). Measured here, `--kernel-name=ComplexMul` matches the same kernel name as the on-device run, so there is no need to use the entry symbol `complex_mul`:
 
 ```bash
 export LD_LIBRARY_PATH=${ASCEND_HOME_PATH}/tools/simulator/Ascend910B1/lib:${LD_LIBRARY_PATH}

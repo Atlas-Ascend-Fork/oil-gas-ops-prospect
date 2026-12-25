@@ -36,8 +36,8 @@ ascendc/
 
 ```
 output/
-├── <SOC>/oil_gas_ops_prospect_opp_<os>_<arch>.run   # OPP 算子包（build.sh --pkg）
-└── wheels/oil_gas_ops_prospect-*.whl                # whl（<repo>/build.sh / tests/run_whl_tests.sh）
+├── <target>/cann<version>/cann-<target>-oil-gas-ops_<version>_linux-<arch>.run   # OPP 算子包（build.sh --pkg）
+└── <target>/cann<version>/wheels/torchnpu<version>/cann_<target>_oil_gas_ops-*.whl                # whl（<repo>/build.sh / tests/run_whl_tests.sh）
 ```
 
 `OIL_GAS_OPS_OUTPUT_DIR` 可覆盖该目录。
@@ -48,11 +48,11 @@ output/
 
 ```bash
 # 编译 OPP .run 与 Python whl，不安装（无参数默认）
-# → <repo>/output/Ascend910B1/oil_gas_ops_prospect_opp_<os>_<arch>.run
-#   <repo>/output/wheels/oil_gas_ops_prospect-*.whl
+# → <repo>/output/910b/cann9.0.0/cann-<target>-oil-gas-ops_<version>_linux-<arch>.run
+#   <repo>/output/910b/cann9.0.0/wheels/torchnpu<version>/cann_<target>_oil_gas_ops-*.whl
 bash build.sh
 
-# 只编译并打包 OPP .run（默认 SOC=Ascend910B1，默认全部算子）
+# 只编译并打包 OPP .run（自动探测 SOC，按卡型清单编译）
 bash build.sh --pkg
 
 # 运行 ophost 侧单元测试（googletest）
@@ -85,7 +85,7 @@ C++ 测试放在仓库根 `tests/ut`、`tests/st`；样例在 `examples/aclnn/`�
 常用打包参数：
 
 ```bash
-bash build.sh --pkg -v Ascend910B1 --ops complex_mul complex_mul_grad fused_bias_softmax fused_softmax_grad -j 16
+bash build.sh --pkg -v 910b --ops complex_mul complex_mul_grad fused_bias_softmax fused_softmax_grad -j 16
 bash build.sh --pkg --vendor-name customize --package-name oil_gas_ops_prospect
 bash build.sh clean
 bash build.sh list-ops
@@ -96,7 +96,7 @@ bash build.sh list-ops
 等价的 Python 入口：
 
 ```bash
-python3 build.py -v Ascend910B1 --ops complex_mul complex_mul_grad
+python3 build.py -v 910b --ops complex_mul complex_mul_grad
 ```
 
 ## 编译与安装 OPP + whl
@@ -110,7 +110,7 @@ bash build.sh --install
 该脚本会自动完成：
 
 1. 调用本目录的 `bash build.sh --pkg` 编译 AscendC OPP `.run` 包。
-2. 安装生成的 `oil_gas_ops_prospect_opp_*.run` 到 CANN。
+2. 安装生成的 `cann-*-oil-gas-ops_*.run` 到 CANN。
 3. 构建统一的 `oil_gas_ops_prospect` whl 包。
 4. 安装 whl 包。
 5. 默认运行 `tests/test_oil_gas_ops_prospect_whl.py` 冒烟测试。
@@ -120,11 +120,13 @@ bash build.sh --install
 ```bash
 bash build.sh --pkg                 # 只编译 OPP .run
 bash build.sh                       # 编译 .run 与 whl，不安装
+bash build.sh --soc=910c --pkg      # 生成 910C 前向 OPP
+bash build.sh --soc=910c --whl      # 使用同系列、同 CANN 的缓存单独编译 wheel
 bash build.sh --install             # 编译并安装
-bash build.sh --clean               # 先清理 ascendc/_work 与 output/
+bash build.sh --clean               # 仅清理当前系列和 CANN 版本的构建目录及产物，再构建
 bash build.sh --ops=complex_mul     # 只构建指定 AscendC 算子
 bash build.sh --install --skip-tests  # 安装后跳过 whl 冒烟测试
-bash build.sh --soc=Ascend910B1 -j16
+bash build.sh --soc=910b -j16
 bash build.sh -u                    # 全部测试套件（需 910B）
 bash build.sh -u --ophost --noexec  # 只编译 ophost UT
 ```
@@ -140,15 +142,15 @@ ASCEND_HOME_PATH=/path/to/cann bash build.sh --install
 | 参数 | 默认值 | 说明 |
 |------|--------|------|
 | `--vendor-name` | `customize` | OPP 安装目录 `opp/vendors/<name>/` |
-| `--package-name` | `oil_gas_ops_prospect` | 替换 `.run` 名中的 `custom` 前缀，如 `oil_gas_ops_prospect_opp_openEuler_aarch64.run` |
+| `--package-name` | `oil-gas-ops` | 指定 .run 文件名中的软件包名称 |
 
 ```bash
-# 默认：vendor=customize，产物 oil_gas_ops_prospect_opp_<os>_<arch>.run
-python3 build.py -v Ascend910B1
+# 默认：vendor=customize，产物 cann-<target>-oil-gas-ops_<version>_linux-<arch>.run
+python3 build.py -v 910b
 
 # 自定义前缀
-python3 build.py -v Ascend910B1 --package-name my_prefix
-# → my_prefix_opp_openEuler_aarch64.run
+python3 build.py -v 910b --package-name my_prefix
+# → cann-910b-my_prefix_0.1.0_linux-aarch64.run
 ```
 
 ## 脚本模块说明
@@ -165,15 +167,15 @@ python3 build.py -v Ascend910B1 --package-name my_prefix
 单独调试：
 
 ```bash
-python3 scripts/merge_operators.py _work/CustomOp_Ascend910B1 complex_mul complex_mul_grad
-python3 scripts/patch_presets.py _work/CustomOp_Ascend910B1 Ascend910B
+python3 scripts/merge_operators.py _work/cann9.0.0/CustomOp_910b complex_mul complex_mul_grad
+python3 scripts/patch_presets.py _work/cann9.0.0/CustomOp_910b Ascend910B
 ```
 
 ## 添加新算子
 
 1. `operators/<name>/op_host/` + `op_kernel/`
-2. `operators/manifest.tsv` 追加一行（tab 分隔）
-3. `python3 build.py -v Ascend910B1 --ops <name>`
+2. `operators/manifest.tsv` 追加一行（tab 分隔），第四列填写支持的卡型 `a2`、`a3` 或 `a2,a3`
+3. `python3 build.py -v 910b --ops <name>`
 
 ### 移植 CANN 框架算子的注意事项
 
@@ -299,7 +301,7 @@ tests/ascendc/<op>/
 
 ### 前置条件
 
-1. 已构建出 OPP 包（见上文「编译与 UT」），产物在 `<repo>/output/<SOC>/oil_gas_ops_prospect_opp_*.run`。
+1. 已构建出 OPP 包（见上文「编译与 UT」），产物在 `<repo>/output/<target>/cann<version>/cann-*-oil-gas-ops_*.run`。
 2. **测试需在带 NPU 设备的机器上运行**，且环境内有 `torch` 与 `torch_npu`。
 
 ### 运行
@@ -314,14 +316,14 @@ bash run_test.sh --shape 1 1 96 160 160
 cd ../tests/ascendc/fused_bias_softmax
 bash run_test.sh
 
-# 指定 OPP 包（默认取 <repo>/output/Ascend910B1/oil_gas_ops_prospect_opp_openEuler_aarch64.run）
-OIL_GAS_OPS_RUN_PKG=/path/to/oil_gas_ops_prospect_opp_openEuler_aarch64.run bash run_test.sh
+# 指定 OPP 包（默认仅查找目标 SOC 目录中的 .run）
+OIL_GAS_OPS_RUN_PKG=/path/to/cann-910b-oil-gas-ops_0.1.0_linux-aarch64.run bash run_test.sh
 ```
 
 `run_test.sh` 两步：安装/更新 OPP 包 → 编译 pybind 扩展并跑对应 `test_*_npu.py`。也可手动分步：
 
 ```bash
-bash ../../../output/Ascend910B1/oil_gas_ops_prospect_opp_openEuler_aarch64.run --quiet
+bash ../../../output/910b/cann9.0.0/cann-910b-oil-gas-ops_*_linux-aarch64.run --quiet
 python3 test_complex_mul_npu.py --build-ext
 python3 test_complex_mul_npu.py
 ```

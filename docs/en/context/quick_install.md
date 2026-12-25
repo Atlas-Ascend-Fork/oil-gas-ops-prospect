@@ -43,7 +43,7 @@ chmod +x Ascend-cann-${soc_name}-ops_${cann_version}_linux-${arch}.run
 ./Ascend-cann-${soc_name}-ops_${cann_version}_linux-${arch}.run --install --force --install-path=${install_path}
 ```
 
-- `${soc_name}`: NPU product model name. This repository currently targets Ascend 910B, so the value is `910b`.
+- `${soc_name}`: NPU product model name. Use `910b` for Atlas A2, and the matching A3 Ops package name for Atlas A3.
 
 ## 3. Configure Environment Variables
 
@@ -64,13 +64,13 @@ Open the [CANN download center](https://www.hiascend.com/cann/download), copy th
 
 | SoC Model | `SOC_VERSION` | Verification Status |
 |-----------|---------------|---------------------|
-| Atlas A2 training/inference series | `Ascend910B1` | ✅ Verified |
-| Atlas A3 training/inference series | `Ascend910_93` | ❌ Not verified |
-| 950 series | `Ascend950` | ❌ Not verified |
+| Atlas A2 training/inference series | `910b` | ✅ Verified (all AscendC operators) |
+| Atlas A3 training/inference series | `910c` | ✅ Only the `ComplexMul` forward pass is verified |
+| 950 series | — | `--soc=950` is not available yet |
 
 ### Accepted Build-Parameter Values
 
-`SUPPORTED_SOC_VERSIONS` in `ascendc/scripts/config.py` is only the allowlist for msopgen / build arguments; it is not the verified support matrix. Passing a model outside the allowlist fails the build immediately.
+Only `--soc=910b` (A2) and `--soc=910c` (A3) are supported. Explicit selection permits cross-compilation. Otherwise the build detects the local family, defaults to `910b` when no device is detected and rejects unknown devices. CANN compiles for the family without a SKU. Column four of `ascendc/operators/manifest.tsv` selects 13 A2 operators and only the `complex_mul` forward pass for A3.
 
 ## 5. Install Python Dependencies
 

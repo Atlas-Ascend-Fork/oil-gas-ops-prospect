@@ -61,7 +61,14 @@ def test_imports_resolve_to_the_installed_wheel():
 
 
 def test_oil_gas_ops_prospect_distribution_and_public_imports():
-    assert importlib.metadata.version("oil-gas-ops-prospect")
+    soc = os.environ.get("OIL_GAS_OPS_SOC_VERSION")
+    if not soc:
+        candidates = [s for s in ("910b", "910c") if any(
+            importlib.metadata.distributions(name=f"cann-{s}-oil-gas-ops")
+        )]
+        assert len(candidates) == 1, candidates
+        soc = candidates[0]
+    assert importlib.metadata.version(f"cann-{soc}-oil-gas-ops")
 
     from oil_gas_ops_prospect.complex64_mul import complex64_mul, torch_complex64_mul, torch_complex64_mul_grad
     from oil_gas_ops_prospect.complex_mul import complex_mul, torch_complex_mul, torch_complex_mul_grad
@@ -419,6 +426,9 @@ def test_complex_mul_npu_extension_import_when_required():
     ext = importlib.import_module("complex_mul_npu")
     assert callable(ext.complex_mul_forward)
     assert callable(ext.complex_mul_backward)
+    if os.environ.get("OIL_GAS_OPS_SOC_VERSION", "") == "910c":
+        assert importlib.util.find_spec("complex64_mul_npu") is None
+        return
     ext64 = importlib.import_module("complex64_mul_npu")
     assert callable(ext64.complex64_mul_forward)
     assert callable(ext64.complex64_mul_backward)

@@ -37,7 +37,7 @@ ascendc/operators/${op_name}/
 
 ### 2. 注册算子
 
-在 `ascendc/operators/manifest.tsv` 追加一行（**tab 分隔**：目录名、OpType、kernel 入口文件名）。可用如下命令确认注册成功：
+在 `ascendc/operators/manifest.tsv` 追加一行（**tab 分隔**：目录名、OpType、kernel 入口文件名、支持的卡型 `a2` / `a3` / `a2,a3`）。可用如下命令确认注册成功：
 
 ```bash
 cd ascendc && bash build.sh list-ops
@@ -143,7 +143,7 @@ tests/ascendc/${op_name}/
 `ascendc/pybind/csrc/<op_family>/` 下的 `*.cpp` 会自动编译成扩展模块 `<op_family>_npu`，
 无需改构建脚本，详见 [`ascendc/pybind/README.md`](../../../ascendc/pybind/README.md)。
 
-精度标准以[生态算子开源精度标准](https://gitcode.com/cann/opbase/blob/master/docs/zh/ops_precision_standard/experimental_standard.md)为准。本仓已交付算子的验收阈值：
+精度标准以[生态算子开源精度标准](https://gitcode.com/cann/opbase/blob/master/docs/zh/ops_precision_standard/mixed_tolerance_standard.md)为准。本仓已交付算子的验收阈值：
 
 | 算子 | dtype | 阈值 | 出处 |
 |------|-------|------|------|
@@ -152,7 +152,7 @@ tests/ascendc/${op_name}/
 | `FusedBiasSoftmax` / `FusedSoftmaxGrad` | fp32 | `max_diff ≤ 1e-5` | `tests/ascendc/fused_bias_softmax/` |
 | 同上 | bf16 | `atol=2e-2, rtol=4e-3` | 同上 |
 
-新算子在 PR 中按 [精度验收报告模板](precision_acceptance_template.md) 填写，通过率 100%。严重 / 主要遗留问题未闭环不得合入。算子在 NPU 上的精度、性能、显存必须在真实 910B 上验证通过。
+各后端的报告要求见第四节。严重或主要问题未闭环不得合入。
 
 ### 10. 移植 CANN 框架算子的注意事项
 
@@ -164,7 +164,7 @@ tests/ascendc/${op_name}/
 
 更多细节见 [`ascendc/README.md`](../../../ascendc/README.md)。
 
-当前交付与真机验证面向 **Ascend 910B**（默认 `Ascend910B1`）。新增 SOC 必须同时写入 `SUPPORTED_SOC_VERSIONS`、在 OpDef 的 `AICore().AddConfig(...)` 中增加对应配置，并在该 SOC 上完成精度验收。
+在 `ascendc/scripts/config.py` 的 `SOC_TARGETS` 中登记新卡型。为算子增加卡型时，更新 OpDef 的 `AICore().AddConfig(...)` 和 manifest 第四列，并在目标卡上验收。当前 `910b` 对应 `a2`，`910c` 对应 `a3`，后者仅交付 `ComplexMul` 前向。
 
 ---
 
@@ -292,6 +292,16 @@ bash scripts/check_license_header.sh
 
 新增源文件需带 Apache License 2.0 许可证头，格式参考仓内已有文件。算子语义或约束变了，必须成对更新 `docs/zh/` 与 `docs/en/` 下对应的 [op_list.md](../op_list.md)、[api_list.md](../api_list.md)，并同步对应 `README.md`。
 
+### 逐算子精度与性能验证
+
+AscendC、Triton-Ascend 和 Composite-Torch 均适用。每个新增或修改的算子须在 PR 描述中按[报告模板](precision_acceptance_template.md)提交精度和性能结果，可在同一文档中分节。按支持的卡型、后端、前向和反向分别在真机上验证，写明环境、复现命令、峰值显存和两项结论。缺失的结果须在合入前补齐。
+
+1. **精度**。按[生态算子开源精度标准](https://gitcode.com/cann/opbase/blob/master/docs/zh/ops_precision_standard/mixed_tolerance_standard.md)和仓库适用阈值，逐项记录参考实现、shape、dtype、format、误差指标、限值及实测值。覆盖边界和异常输入。报告通过数、应测数及通过率，必测用例须 **100% 通过**。跳过的必测项计入应测数，标为未验证。
+2. **性能**。即使 Issue 没有性能目标，也要测试典型输入和主要规模。优先使用算子指定的标杆，未指定时优先使用同卡等价 PyTorch 实现。对齐 shape、dtype 和计时范围，记录预热、迭代、同步及统计方法。逐例列出双方实测值和性能比，说明哪些场景更快或更慢。优化类 PR 另附优化前后数据。
+3. **判定**。同时核对 Issue 和任务书中的必达要求。性能比按时延计算为 `标杆时延 / 算子时延`，按吞吐量计算为 `算子吞吐量 / 标杆吞吐量`。若 Issue 对该场景未规定性能要求，任一可比用例的性能比低于 **0.50** 时复测。若仍低于 0.50，检视者应列出该用例和双方数据，请提交者说明原因、适用场景及优化计划或暂不优化的理由。**50% 仅用于提醒，不能单凭该比例拒绝合入。**
+
+例如，标杆耗时 1 ms，算子耗时 2 ms，性能比为 50%，未触发提醒。若算子耗时 2.5 ms，性能比为 40%，应复测。
+
 ### 交付件清单
 
 | 类别 | 路径 |
@@ -304,7 +314,7 @@ bash scripts/check_license_header.sh
 | aclnn example / ST | `examples/aclnn/<op>/`、`tests/st/aclnn<OpType>/`；登记 `tests/suites.json` |
 | NPU 对比 | `tests/ascendc/<op>/`（Triton 则为 `tests/triton/<family>/`） |
 | 文档 | `docs/zh/op_list.md`、`docs/zh/api_list.md` 与 `docs/en/` 下对应英文页必须成对更新；AscendC 还要 `ascendc/README.md` |
-| 精度报告 | PR 描述附 [模板](precision_acceptance_template.md) |
+| 精度与性能报告 | 每个算子按[模板](precision_acceptance_template.md)填写，附在 PR 描述中 |
 | Triton 登记 | `setup.py` 的 `packages` / `package_dir`；AOT 检查覆盖 |
 | Composite-Torch 登记 | `composite-torch/<family>/`（纯 Python，`setup.py` 的 `packages` / `package_dir`；测试放 `tests/composite/<family>/`） |
 

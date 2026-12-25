@@ -18,12 +18,18 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OPS_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-WHEEL_DIR="${OIL_GAS_OPS_OUTPUT_DIR:-${OPS_ROOT}/output}/wheels"
-
-mkdir -p "${WHEEL_DIR}"
+SOC="$(python3 "${OPS_ROOT}/ascendc/scripts/soc_ops.py" detect)"
+export OIL_GAS_OPS_SOC_VERSION="${SOC}"
 cd "${OPS_ROOT}"
-
-python3 setup.py bdist_wheel --dist-dir "${WHEEL_DIR}"
+if [[ "${OIL_GAS_OPS_SKIP_EXT:-0}" == 1 ]]; then
+  WHEEL_DIR="${OIL_GAS_OPS_OUTPUT_DIR:-${OPS_ROOT}/output}/python/$SOC/wheels"
+  build_dir="$(mktemp -d)"
+  trap 'rm -rf "$build_dir"' EXIT
+  python3 setup.py build --build-base "$build_dir" bdist_wheel --dist-dir "$WHEEL_DIR"
+else
+  WHEEL_DIR="$(python3 "${OPS_ROOT}/ascendc/scripts/soc_ops.py" wheel-dir "$SOC")"
+  bash build.sh --soc="$SOC" --whl
+fi
 
 WHEEL_PATH="$(
 python3 - <<'PY' "${WHEEL_DIR}"
@@ -31,14 +37,14 @@ from pathlib import Path
 import sys
 
 wheel_dir = Path(sys.argv[1])
-wheels = sorted(wheel_dir.glob("oil_gas_ops_prospect-*.whl"), key=lambda p: p.stat().st_mtime)
+wheels = sorted(wheel_dir.glob("cann_*_oil_gas_ops-*.whl"), key=lambda p: p.stat().st_mtime)
 if not wheels:
     raise SystemExit("no oil_gas_ops_prospect wheel found")
 print(wheels[-1])
 PY
 )"
 
-python3 -m pip uninstall -y oil-gas-ops-prospect >/dev/null 2>&1 || true
+python3 -m pip uninstall -y oil-gas-ops-prospect cann-910b-oil-gas-ops cann-910c-oil-gas-ops >/dev/null 2>&1 || true
 python3 - <<'PY'
 from pathlib import Path
 import shutil

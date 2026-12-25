@@ -19,8 +19,9 @@ set(OIL_GAS_OPS_PROSPECT_VERSION "0.1.0")
 # 已验证通过的 CANN 版本。
 set(OIL_GAS_OPS_PROSPECT_CANN_VERSION "9.0.0")
 
-# 已验证通过的 SOC 型号，与 ascendc/scripts/config.py 的 SUPPORTED_SOC_VERSIONS 对应。
-set(OIL_GAS_OPS_PROSPECT_SOC_VERSIONS "Ascend910B1")
+# 支持的 SOC 系列，与 ascendc/scripts/config.py 的 SOC_TARGETS 对应。
+# A2 交付全部 AscendC 算子；A3 目前仅 ComplexMul。
+set(OIL_GAS_OPS_PROSPECT_SOC_VERSIONS "910b;910c")
 
 # 构建期依赖（由 CANN Toolkit 提供，不在本仓内构建）。
 #   msopgen / opbuild  —  AscendC 自定义算子工程生成与算子编译

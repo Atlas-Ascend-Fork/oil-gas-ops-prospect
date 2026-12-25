@@ -97,11 +97,13 @@ tests/triton/${op_family}/
 
 提交时必须在 `docs/zh/op_list.md` 与 `docs/en/op_list.md` 中成对写明已验证的设备、dtype、shape 与参数支持矩阵，不能把 PyTorch 后端可接受的全集当作本仓已验证范围。CPU 语义/精度用例由 `bash build.sh -u --composite` 运行；涉及 NPU 的精度、性能与显存结论仍须在真实 910B 上按支持矩阵验证，并在 PR 中提供与 PyTorch 标杆的精度和性能结果。
 
-### 4. 精度要求
+### 4. 精度与性能验收
 
-新贡献算子需满足精度标准，具体参见[生态算子开源精度标准](https://gitcode.com/cann/opbase/blob/master/docs/zh/ops_precision_standard/experimental_standard.md)。目录、命名、切分可测与 PR 交付件见[算子开发指南](docs/zh/develop/operator_development_guide.md)。请在 PR 描述中附上精度测试报告，报告格式参考 [`docs/zh/develop/precision_acceptance_template.md`](docs/zh/develop/precision_acceptance_template.md)。
+每个新增或修改的算子都要在 PR 描述中按[报告模板](docs/zh/develop/precision_acceptance_template.md)提供精度和性能验证报告。多个算子可在同一份报告中分节填写。缺少任一算子的精度或性能结果时，须在合入前补齐。具体测试方法见[算子开发指南](docs/zh/develop/operator_development_guide.md)。
 
-> **算子在 NPU 上的精度、性能、显存必须在真实 910B 上验证通过。**
+- **精度**。满足[生态算子开源精度标准](https://gitcode.com/cann/opbase/blob/master/docs/zh/ops_precision_standard/mixed_tolerance_standard.md)和仓库适用阈值，必测用例通过率须为 **100%**。
+- **性能**。即使 Issue 未规定性能目标，也要在各支持卡型的真机上与标杆实测对比，报告性能结论和峰值显存。优化类 PR 还须提供优化前后的数据。
+- **验收与提醒**。Issue 或任务书明确规定的必达指标须同时满足。若 Issue 未对某场景规定性能要求，且复测确认该用例性能低于标杆的 **50%**，检视者应请提交者说明差距原因和优化安排。**50% 仅为检视提醒，低于该值本身不阻止合入。**
 
 ### 5. 提交前本地自检
 
@@ -118,7 +120,7 @@ bash scripts/check_license_header.sh
   - C++ 代码符合《[C++ 编程规范](https://gitcode.com/cann/community/blob/master/contributor/coding-standards/C++%20Coding%20standards.md)》，可用仓内 `.clang-format` 格式化。
   - 所有新增源文件带 Apache License 2.0 许可证头（参考现有文件）。
   - Markdown 文档语法符合规范；涉及对外语义、约束或支持矩阵时，`docs/zh/` 与 `docs/en/` 对应页面必须成对更新。
-  - 本地自检全部通过（含 910B 上板）。
+  - 本地自检全部通过（含所声明支持卡型的真机验证）。
 - **PR 提交**：通过 `git` 命令向目标分支提 PR，检查 PR 标题是否清晰、PR 描述是否规范（说明更改内容和原因、关联对应 Issue）、是否已签署 CLA。
 
 ### 7. CI 门禁

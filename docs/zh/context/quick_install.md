@@ -43,7 +43,7 @@ chmod +x Ascend-cann-${soc_name}-ops_${cann_version}_linux-${arch}.run
 ./Ascend-cann-${soc_name}-ops_${cann_version}_linux-${arch}.run --install --force --install-path=${install_path}
 ```
 
-- `${soc_name}`：NPU 产品型号名称。本仓当前面向 Ascend 910B，取值为 `910b`。
+- `${soc_name}`：NPU 产品型号名称。Atlas A2 取 `910b`，Atlas A3 取对应 A3 Ops 包型号。
 
 ## 3. 配置环境变量
 
@@ -64,13 +64,13 @@ source ${ASCEND_HOME_PATH}/set_env.sh
 
 | SoC 型号 | `SOC_VERSION` | 验证状态 |
 |----------|---------------|----------|
-| Atlas A2 训练/推理系列产品 | `Ascend910B1` | ✅ 已验证 |
-| Atlas A3 训练/推理系列产品 | `Ascend910_93` | ❌ 未验证 |
-| 950 系列产品 | `Ascend950` | ❌ 未验证 |
+| Atlas A2 训练/推理系列产品 | `910b` | ✅ 已验证（全部 AscendC 算子） |
+| Atlas A3 训练/推理系列产品 | `910c` | ✅ 仅验证 `ComplexMul` 前向 |
+| 950 系列产品 | — | 尚未开放 `--soc=950` |
 
 ### 构建参数可接受值
 
-`ascendc/scripts/config.py` 中的 `SUPPORTED_SOC_VERSIONS` 仅是 msopgen / 构建参数白名单，不等于已验证支持矩阵；传入白名单外的型号会直接报错。
+仅支持 `--soc=910b`（A2）和 `--soc=910c`（A3）。显式指定可交叉编译。省略时自动探测本机系列，未探测到设备时默认使用 `910b`，识别到未知系列则报错。CANN 按系列编译，无需指定具体型号。`ascendc/operators/manifest.tsv` 第四列指定支持范围。A2 交付 13 个算子，A3 仅交付 `complex_mul` 前向。
 
 ## 5. 安装 Python 依赖
 

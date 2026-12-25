@@ -148,8 +148,8 @@ oil-gas-ops-prospect/
 │   │   └── invocation/                         #     invocation examples
 │   └── en/                                     #   English documents (mirrors zh/)
 └── output/                                     # unified artifact directory (build output, not version controlled)
-    ├── <SOC>/oil_gas_ops_prospect_opp_<os>_<arch>.run
-    └── wheels/oil_gas_ops_prospect-*.whl
+    ├── <target>/cann<version>/cann-<target>-oil-gas-ops_<version>_linux-<arch>.run
+    └── <target>/cann<version>/wheels/torchnpu<version>/cann_<target>_oil_gas_ops-*.whl
 ```
 
 ## How the Three Operator Backends Divide the Work

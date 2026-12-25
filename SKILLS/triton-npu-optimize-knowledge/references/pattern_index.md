@@ -1,8 +1,8 @@
-# Pattern Index
+# 优化方法索引
 
 先看高优先级，再读对应卡。
 
-## High Priority
+## 优先检查
 
 ### `grid-match-work`
 

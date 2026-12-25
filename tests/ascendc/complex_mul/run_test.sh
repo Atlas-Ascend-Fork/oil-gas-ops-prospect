@@ -27,16 +27,17 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export ASCEND_HOME_PATH="${ASCEND_HOME_PATH:-/usr/local/Ascend/cann-9.0.0}"
 export LD_LIBRARY_PATH="${ASCEND_HOME_PATH}/opp/vendors/customize/op_api/lib:${ASCEND_HOME_PATH}/lib64:${LD_LIBRARY_PATH:-}"
 
-OUTPUT_DIR="${OIL_GAS_OPS_OUTPUT_DIR:-${SCRIPT_DIR}/../../../output}"
-DEFAULT_RUN="${OUTPUT_DIR}/Ascend910B1/oil_gas_ops_prospect_opp_openEuler_aarch64.run"
-RUN_PKG="${OIL_GAS_OPS_RUN_PKG:-${DEFAULT_RUN}}"
+SOC_HELPER="${SCRIPT_DIR}/../../../ascendc/scripts/soc_ops.py"
+SOC="$(python3 "$SOC_HELPER" detect)"
+export OIL_GAS_OPS_SOC_VERSION="${SOC}"
+RUN_PKG="$(python3 "$SOC_HELPER" run-package "$SOC")"
 
 if [[ -f "${RUN_PKG}" ]]; then
   echo "[1/2] 安装/更新 OPP 包: ${RUN_PKG}"
   bash "${RUN_PKG}" --quiet
 else
-  echo "[1/2] [WARN] 未找到 OPP 包 ${RUN_PKG}，沿用当前已安装的 customize vendor" >&2
-  echo "            如需构建: cd ascendc && bash build.sh --pkg" >&2
+  echo "[ERROR] 未找到 ${SOC} 的 OPP 包，请先构建或指定 OIL_GAS_OPS_RUN_PKG" >&2
+  exit 1
 fi
 
 echo "[2/2] 编译扩展并运行 torch_npu 测试..."

@@ -1,4 +1,4 @@
-# scalar-small-case
+# 小规模输入的标量计算优化
 
 来源：cannbot `single-core-pipeline/scalar.md`。
 

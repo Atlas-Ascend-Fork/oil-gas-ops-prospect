@@ -37,7 +37,7 @@ A forward/backward pair may share one Python module, but **each takes its own li
 
 ### 2. Register the Operator
 
-Append a line to `ascendc/operators/manifest.tsv` (**tab separated**: directory name, OpType, kernel entry file name). Confirm the registration with:
+Append a line to `ascendc/operators/manifest.tsv` (**tab separated**: directory name, OpType, kernel entry file name, supported families `a2`, `a3` or `a2,a3`). Confirm the registration with:
 
 ```bash
 cd ascendc && bash build.sh list-ops
@@ -143,7 +143,7 @@ tests/ascendc/${op_name}/
 the `*.cpp` files under `ascendc/pybind/csrc/<op_family>/` are compiled automatically into the extension module `<op_family>_npu`
 with no build script changes. For details see [`ascendc/pybind/README.md`](../../../ascendc/pybind/README.md) (Chinese).
 
-The precision standard is the [Accuracy Evaluation Standard for Open-Source Ecosystem Operators](https://gitcode.com/cann/opbase/blob/master/docs/en/ops_precision_standard/experimental_standard.md). Acceptance thresholds for the operators already delivered here:
+The precision standard is the [Accuracy Evaluation Standard for Open-Source Ecosystem Operators](https://gitcode.com/cann/opbase/blob/master/docs/en/ops_precision_standard/mixed_tolerance_standard.md). Acceptance thresholds for the operators already delivered here:
 
 | Operator | dtype | Threshold | Source |
 |----------|-------|-----------|--------|
@@ -152,7 +152,7 @@ The precision standard is the [Accuracy Evaluation Standard for Open-Source Ecos
 | `FusedBiasSoftmax` / `FusedSoftmaxGrad` | fp32 | `max_diff ≤ 1e-5` | `tests/ascendc/fused_bias_softmax/` |
 | same as above | bf16 | `atol=2e-2, rtol=4e-3` | same as above |
 
-A new operator must be documented in the PR using the [Precision Acceptance Report Template](precision_acceptance_template.md), with a 100% pass rate. Critical or major open issues must be closed before merging. Precision, performance and device memory on the NPU must be verified on a real 910B.
+See Part IV for reporting requirements across all backends. Resolve critical and major issues before merging.
 
 ### 10. Notes on Porting CANN Framework Operators
 
@@ -164,7 +164,7 @@ Host tiling/infershape code ported from the original CANN repositories often dep
 
 For more detail see [`ascendc/README.md`](../../../ascendc/README.md) (Chinese).
 
-The current delivery and on-device verification target **Ascend 910B** (`Ascend910B1` by default). A new SOC must be added to `SUPPORTED_SOC_VERSIONS`, given a matching entry in `AICore().AddConfig(...)` of the OpDef, and pass precision acceptance on that SOC.
+Register new families in `SOC_TARGETS` in `ascendc/scripts/config.py`. To port an operator, update its OpDef `AICore().AddConfig(...)` and the fourth manifest column, then verify on the target device. The labels for `910b` and `910c` are `a2` and `a3` respectively. Only the `ComplexMul` forward pass ships on 910C.
 
 ---
 
@@ -292,6 +292,16 @@ bash scripts/check_license_header.sh
 
 New source files need the Apache License 2.0 header; follow the format of the existing files. When operator semantics or constraints change, update the corresponding [op_list.md](../op_list.md) and [api_list.md](../api_list.md) pages under `docs/zh/` and `docs/en/` as a pair, together with the matching `README.md`.
 
+### Accuracy and performance verification per operator
+
+These requirements apply to AscendC, Triton-Ascend and Composite-Torch. Include both accuracy and performance results for every new or modified operator in the PR description using the [report template](precision_acceptance_template.md). One document may contain separate sections per operator. Test each supported device family, backend and direction (forward or backward) on real hardware. Record the environment, commands, peak device memory and a conclusion for each metric. Supply missing results before merging.
+
+1. **Accuracy.** Apply the [ecosystem accuracy standard](https://gitcode.com/cann/opbase/blob/master/docs/en/ops_precision_standard/mixed_tolerance_standard.md) and applicable repository thresholds. Record the reference implementation, shape, dtype, format, error metric, limit and measured value for each case. Cover boundary and invalid inputs. Report passed and required case counts and the pass rate. **100% of required cases must pass.** Count skipped required cases in the denominator and mark them as unverified.
+2. **Performance.** Test representative inputs and key workload sizes even when the issue sets no performance target. Use the designated benchmark or, if unspecified, prefer an equivalent PyTorch implementation on the same device. Match shape, dtype and timing scope. Document warm-up, iterations, synchronization and aggregation. Report both measurements and the performance ratio per case. Identify faster and slower workloads. Optimization PRs must also include before-and-after measurements.
+3. **Assessment.** Check all mandatory requirements in the issue and task specification. Use `reference latency / operator latency` for latency or `operator throughput / reference throughput` for throughput. If the issue sets no performance requirement for a case, repeat any comparable measurement with a ratio below **0.50**. If it remains below 0.50, reviewers should identify the case, cite both measurements and ask the contributor to explain the gap, intended workloads and optimization plans or reasons for deferring optimization. **The 50% figure is advisory. This ratio alone cannot block a merge.**
+
+For example, with a reference latency of 1 ms, an operator latency of 2 ms gives exactly 50% and triggers no alert. A latency of 2.5 ms gives 40% and calls for a repeat measurement.
+
 ### Deliverable Checklist
 
 | Category | Path |
@@ -304,7 +314,7 @@ New source files need the Apache License 2.0 header; follow the format of the ex
 | aclnn example / ST | `examples/aclnn/<op>/`, `tests/st/aclnn<OpType>/`; registered in `tests/suites.json` |
 | NPU comparison | `tests/ascendc/<op>/` (or `tests/triton/<family>/` for Triton) |
 | documentation | `docs/zh/op_list.md`, `api_list.md` and their English counterparts under `docs/en/`; AscendC also needs `ascendc/README.md` |
-| precision report | attach the [template](precision_acceptance_template.md) to the PR description |
+| accuracy and performance report | include a completed [report](precision_acceptance_template.md) for each operator in the PR description |
 | Triton registration | `packages` / `package_dir` in `setup.py`; covered by the AOT check |
 | Composite-Torch registration | `composite-torch/<family>/` (pure Python, `packages` / `package_dir` in `setup.py`; tests under `tests/composite/<family>/`) |
 

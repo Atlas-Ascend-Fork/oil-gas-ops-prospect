@@ -28,12 +28,14 @@ usage() {
         echo "Package Build Options:"
         echo "${dotted_line}"
         echo "    (default)              Build OPP .run and wheel into output/; do not install"
+        echo "    --release            Build full OPP and audited wheel for review (requires auditwheel)"
+        echo "    --whl                  Build wheel only from matching OPP build files"
         echo "    --pkg                  Build only the OPP .run; do not build wheel or install"
         echo "    --install              Build both packages, install them, then run smoke tests"
-        echo "    --soc=<SOC>            msopgen SOC version, default: Ascend910B1"
+        echo "    --soc=<SOC>            910b or 910c, default: detect NPU, else 910b"
         echo "    --ops=op1,op2,...      Compile specified AscendC operators (comma/space separated), default: all"
         echo "    -j[n], --jobs <N>      Compile parallelism forwarded to ascendc/build.py"
-        echo "    --clean                Clean ascendc/_work and output/ before building"
+        echo "    --clean                Clean only the target SOC build and output directories before building"
         echo "    --skip-tests           With --install: skip whl smoke tests"
         echo "${dotted_line}"
         echo "Examples:"
@@ -43,7 +45,7 @@ usage() {
         echo "    bash build.sh --clean"
         echo "    bash build.sh --ops=complex_mul,complex_mul_grad"
         echo "    bash build.sh --install --skip-tests"
-        echo "    bash build.sh --soc=Ascend910B1 -j16 --install"
+        echo "    bash build.sh --soc=910b -j16 --install"
         return
         ;;
       test)
@@ -85,7 +87,7 @@ usage() {
       clean)
         echo "Clean Options:"
         echo "${dotted_line}"
-        echo "    --clean                Clean ascendc/_work and output/ (then continue the selected action)"
+        echo "    --clean                Clean only the target SOC build and output directories (then continue the selected action)"
         echo "${dotted_line}"
         echo "Examples:"
         echo "    bash build.sh --clean"
@@ -112,11 +114,13 @@ usage() {
   echo "${dotted_line}"
   echo "    -h, --help           Print usage; combine with -u / --clean for section help"
   echo "    -j[n], --jobs <N>    Compile thread nums, eg: -j8"
-  echo "    --soc=<SOC>          msopgen SOC version, default: Ascend910B1"
+  echo "    --soc=<SOC>          910b or 910c, default: detect NPU, else 910b"
   echo "    --ops=op1,op2,...    Compile specified AscendC operators, default: all"
+  echo "    --release            Build full OPP and audited wheel for review (requires auditwheel)"
+  echo "    --whl                Build wheel only from matching OPP build files"
   echo "    --pkg                Build only the OPP .run; do not build wheel or install"
   echo "    --install            Build .run and wheel, install both, then run smoke tests"
-  echo "    --clean              Clean ascendc/_work and output/ before building"
+  echo "    --clean              Clean only the target SOC build and output directories before building"
   echo "    --skip-tests         With --install: skip whl smoke tests"
   echo "    -u                   Enter test mode (all categories by default; write Markdown report)"
   echo "${dotted_line}"
@@ -144,8 +148,8 @@ usage() {
   echo "    --install            Build, install, and smoke-test; cannot combine with -u / --pkg"
   echo ""
   echo "Artifacts (repo root output/):"
-  echo "    output/<SOC>/oil_gas_ops_prospect_opp_<os>_<arch>.run"
-  echo "    output/wheels/oil_gas_ops_prospect-<ver>-<py>-<abi>-<plat>.whl"
+  echo "    output/<target>/cann<version>/cann-<target>-oil-gas-ops_<ver>_linux-<arch>.run"
+  echo "    output/<target>/cann<version>/wheels/torchnpu<abi>/cann_<target>_oil_gas_ops-<ver>-<py>-<abi>-<plat>.whl"
   echo ""
   echo "Environment:"
   echo "    ASCEND_HOME_PATH        CANN root, default: /usr/local/Ascend/cann-9.0.0"
@@ -167,12 +171,12 @@ check_help_combinations() {
   for arg in "${args[@]}"; do
     case "${arg}" in
       -u|--ut|--ophost|--st|--precision|--perf|--examples|--triton|--composite|--aot|--all) has_u=true ;;
-      --pkg|--install) has_package=true ;;
+      --pkg|--whl|--release|--install) has_package=true ;;
     esac
   done
 
   if [[ "${has_package}" == "true" && "${has_u}" == "true" ]]; then
-    echo "[ERROR] --pkg / --install cannot be used with test (-u / --ut / --st / ...)" >&2
+    echo "[ERROR] --pkg / --whl / --install cannot be used with test (-u / --ut / --st / ...)" >&2
     return 1
   fi
   return 0
@@ -245,6 +249,17 @@ set_ut_mode() {
 }
 
 check_param() {
+  if [[ "$ENABLE_RELEASE" == TRUE && ( "$ENABLE_PACKAGE" == TRUE || "$ENABLE_WHL" == TRUE ||
+        "$ENABLE_INSTALL" == TRUE || "$ENABLE_TEST" == TRUE || "$ENABLE_CLEAN" == TRUE ||
+        "$OPS_LIST" != all || -n "$OPENSOURCE_REPORT" ) ]]; then
+    echo "[ERROR] --release builds the full target and cannot be combined with other build or test modes" >&2
+    exit 1
+  fi
+  if [[ "${ENABLE_WHL}" == TRUE && ( "${ENABLE_PACKAGE}" == TRUE || "${ENABLE_INSTALL}" == TRUE ||
+        "${ENABLE_TEST}" == TRUE || "${ENABLE_CLEAN}" == TRUE || -n "${OPENSOURCE_REPORT}" ) ]]; then
+    echo "[ERROR] --whl requires existing OPP build files and cannot be combined with --pkg/--install/--clean/tests" >&2
+    exit 1
+  fi
   if [[ "${ENABLE_PACKAGE}" == "TRUE" && "${ENABLE_INSTALL}" == "TRUE" ]]; then
     echo "[ERROR] --pkg and --install cannot be used together" >&2
     exit 1
@@ -304,12 +319,15 @@ _default_jobs() {
 checkopts() {
   THREAD_NUM="$(_default_jobs)"
   JOBS=""
-  SOC_VERSION="Ascend910B1"
+  SOC_VERSION=""
+  HAS_SOC=FALSE
   OPS_LIST="all"
   GTEST_FILTER=""
   USE_CMD="$*"
 
   ENABLE_TEST=FALSE
+  ENABLE_RELEASE=FALSE
+  ENABLE_WHL=FALSE
   ENABLE_PACKAGE=FALSE
   ENABLE_INSTALL=FALSE
   ENABLE_CLEAN=FALSE
@@ -353,7 +371,7 @@ checkopts() {
         case "${prev}" in
           -u|--ut|--ophost|--triton|--composite|--aot|--st|--precision|--perf|--examples|--all|--noexec|--cov|--gtest_filter*|--report*|--opensource-report*) show_help="test" ;;
           --clean) show_help="clean" ;;
-          --pkg|--install|--skip-tests) show_help="package" ;;
+          --pkg|--whl|--release|--install|--skip-tests) show_help="package" ;;
         esac
       done
       usage "${show_help}"
@@ -465,6 +483,14 @@ checkopts() {
           shift
         fi
         ;;
+      --release)
+        ENABLE_RELEASE=TRUE
+        shift
+        ;;
+      --whl)
+        ENABLE_WHL=TRUE
+        shift
+        ;;
       --pkg)
         ENABLE_PACKAGE=TRUE
         shift
@@ -475,6 +501,7 @@ checkopts() {
         ;;
       --soc=*)
         SOC_VERSION="${1#*=}"
+        HAS_SOC=TRUE
         shift
         ;;
       --soc)
@@ -483,6 +510,7 @@ checkopts() {
           echo "[ERROR] --soc requires a value" >&2
           exit 1
         fi
+        HAS_SOC=TRUE
         shift 2
         ;;
       --ops=*)
@@ -546,4 +574,11 @@ checkopts() {
 
   set_ut_mode
   check_param
+
+  local helper="${SCRIPT_DIR}/ascendc/scripts/soc_ops.py"
+  if [[ "${HAS_SOC}" == TRUE ]]; then
+    SOC_VERSION="$(python3 "$helper" resolve "${SOC_VERSION}")"
+  else
+    SOC_VERSION="$(python3 "$helper" detect)"
+  fi
 }

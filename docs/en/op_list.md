@@ -8,7 +8,7 @@ This repository currently delivers 13 AscendC/CANN OPP operators, 8 Triton-Ascen
 
 | Name / OpType | Backend | aclnn / Python | Source | Function | dtype / format | Supported SoC |
 |---------------|---------|----------------|--------|----------|----------------|---------------|
-| `ComplexMul` | AscendC | `aclnnComplexMul` / `complex_mul` | [`ascendc/operators/complex_mul/`](../../ascendc/operators/complex_mul/) | complex element-wise multiply | `float32` / `ND` | Ascend 910B |
+| `ComplexMul` | AscendC | `aclnnComplexMul` / `complex_mul` | [`ascendc/operators/complex_mul/`](../../ascendc/operators/complex_mul/) | complex element-wise multiply | `float32` / `ND` | Ascend 910B; Atlas A3 (`Ascend910_93`) |
 | `ComplexMulGrad` | AscendC | `aclnnComplexMulGrad` (the backward is driven by the autograd of `complex_mul`) | [`ascendc/operators/complex_mul_grad/`](../../ascendc/operators/complex_mul_grad/) | backward of `ComplexMul` | `float32` / `ND` | Ascend 910B |
 | `Complex64Mul` | AscendC | `aclnnComplex64Mul` / `complex64_mul` | [`ascendc/operators/complex64_mul/`](../../ascendc/operators/complex64_mul/) | interleaved `complex64` multiply, replaces `u * v` | `complex64` / `ND` | Ascend 910B |
 | `Complex64MulGrad` | AscendC | `aclnnComplex64MulGrad` (the backward is driven by the autograd of `complex64_mul`) | [`ascendc/operators/complex64_mul_grad/`](../../ascendc/operators/complex64_mul_grad/) | backward of `Complex64Mul` | `complex64` / `ND` | Ascend 910B |
@@ -76,8 +76,9 @@ w_i &= u_r v_i + u_i v_r
 - The tiling algorithm lives in `op_host/complex_mul_tiling_core.h` and is covered by [`tests/ut/op_host/complex_mul/test_complex_mul_tiling.cpp`](../../tests/ut/op_host/complex_mul/test_complex_mul_tiling.cpp).
 - Python uses the PyTorch reference implementation by default; this operator is called only when the tensors are on the NPU and `OIL_GAS_OPS_COMPLEX_MUL_IMPL` is `ascendc` or `auto`.
 - Precision acceptance: relative error with a default threshold of `1e-5` (see [`tests/ascendc/complex_mul/`](../../tests/ascendc/complex_mul/)).
+- SoC: verified on Atlas A2 / 910B; Atlas A3 (`Ascend910_93` family) currently delivers only this operator.
 
-There is no separate `complex_mul_grad` function on the Python side; the backward is invoked through the `torch.autograd.Function` of `complex_mul`, which calls `ComplexMulGrad`.
+The full 910B package includes `ComplexMulGrad`. The 910C package supports only the AscendC forward pass. Python falls back to PyTorch for gradients when the backward operator is missing. With the AscendC path selected and `OIL_GAS_OPS_REQUIRE_ASCENDC_COMPLEX_MUL=1`, backward raises an error.
 
 ---
 
@@ -328,7 +329,7 @@ h_t &= (1 - z_t) \odot n_t + z_t \odot h_{t-1}
 - Precision acceptance against `nn.GRU`: forward threshold `0.003` (`tests/ascendc/custom_gru_v2/unit/test_forward_precision.py:67`); `gradcheck` thresholds `atol=1e-4, rtol=1e-3, eps=1e-6` (`tests/ascendc/custom_gru_v2/unit/test_manual_backward_gradcheck.py:154`); stability requires 10 repeated runs with identical input to be fully `torch.equal` (`tests/ascendc/custom_gru_v2/test_plan.md:234`).
 - Performance quota shapes: `B=1, T=1000, H=24` (single long sequence) and `B=32, T=100, H=24` (batch), see `tests/ascendc/custom_gru_v2/performance/bench_forward.py` (`test_perf_fwd_001_single_long_seq` / `test_perf_fwd_002_batch`).
 - Test entry point: [`tests/ascendc/custom_gru_v2/`](../../tests/ascendc/custom_gru_v2/) (`run_test.sh` / `run_all_tests.sh`).
-- Performance bottleneck analysis and the follow-up optimization plan: [`tests/reports/custom_gru_v2_precision_perf.md`](../../tests/reports/custom_gru_v2_precision_perf.md) (§性能定位与后续优化计划).
+- See the [performance analysis and optimization plan](../../tests/reports/custom_gru_v2_precision_perf.md#性能定位与后续优化计划) (in Chinese).
 
 ---
 
@@ -615,7 +616,7 @@ A 1-D `real_rfft` returns only a half spectrum, so it is extended to full length
 - The composed implementation issues more kernels than the native one. Measured on 910B2 by row count `numel/(h*w)`:
   it is 3~5x slower at `rows` up to ~64 and overtakes from about 256 rows (1.30x at N=288, 1.17x at N=576). The gain comes
   from the real-valued output representation and its contiguous layout, not from a faster transform; see
-  [`triton-ascend/real_fft/README.md`](../../triton-ascend/real_fft/README.md).
+  [`triton-ascend/real_fft/README_en.md`](../../triton-ascend/real_fft/README_en.md).
 - autograd is supported.
 
 ---
@@ -647,7 +648,7 @@ The axes are composed in reverse order: a full complex inverse on `dim[0]` (conj
 - The non-last-axis `irfft` along the way also has the axis-move fallback, so lengths above the threshold do not trigger a kernel compile failure.
 - autograd is supported.
 
-For implementation and debugging details see [`triton-ascend/real_fft/README.md`](../../triton-ascend/real_fft/README.md) (Chinese).
+For implementation and debugging details see [`triton-ascend/real_fft/README_en.md`](../../triton-ascend/real_fft/README_en.md).
 
 ---
 

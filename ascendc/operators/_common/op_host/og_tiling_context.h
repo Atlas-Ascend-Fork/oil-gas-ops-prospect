@@ -15,7 +15,7 @@
 
 /**
  * 逐元素算子的公共 host 编排：gert tiling 上下文、同形状输出推导以及
- * float32/ND 端口和 910B 配置声明。
+ * float32/ND 端口和 A2 / A3 配置声明。
  *
  * 算子文件只保留具名回调、端口顺序和 OpType 注册，避免各算子重复维护 CANN
  * 注册样板。与 og_elementwise_tiling.h 不同，本文件依赖 gert / register / platform
@@ -203,8 +203,8 @@ inline void DeclareRequiredComplex64NdIo(OpDef& op, std::initializer_list<const 
     }
 }
 
-/** 添加两个逐元素算子共享的 Ascend 910B 动态编译配置。 */
-inline void AddAscend910bElementwiseConfig(OpDef& op, const char* kernelEntry)
+/** 为指定 compute unit 写入逐元素算子共用的动态编译配置。 */
+inline void AddElementwiseConfigForUnit(OpDef& op, const char* kernelEntry, const char* computeUnit)
 {
     OpAICoreConfig config;
     config.DynamicCompileStaticFlag(true);
@@ -227,7 +227,20 @@ inline void AddAscend910bElementwiseConfig(OpDef& op, const char* kernelEntry)
     for (const auto& setting : settings) {
         config.ExtendCfgInfo(setting.key, setting.value);
     }
-    op.AICore().AddConfig("ascend910b", config);
+    op.AICore().AddConfig(computeUnit, config);
+}
+
+/** 添加两个逐元素算子共享的 Ascend 910B 动态编译配置。 */
+inline void AddAscend910bElementwiseConfig(OpDef& op, const char* kernelEntry)
+{
+    AddElementwiseConfigForUnit(op, kernelEntry, "ascend910b");
+}
+
+/** 同一份逐元素实现同时登记 A2（910B）与 A3（910_93）。 */
+inline void AddA2A3ElementwiseConfig(OpDef& op, const char* kernelEntry)
+{
+    AddElementwiseConfigForUnit(op, kernelEntry, "ascend910b");
+    AddElementwiseConfigForUnit(op, kernelEntry, "ascend910_93");
 }
 
 } // namespace ops

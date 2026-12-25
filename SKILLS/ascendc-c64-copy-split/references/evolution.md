@@ -24,7 +24,7 @@
 - 性能门槛不再是同设备四路 float `complex_mul`。验收比的是同卡 PyTorch `u * v`。当时「全表 ≥1.03x vs complex_mul」不能当作现在的结论。
 - 「合回必须先 DataCopy 铺列」只对反向 `InterleaveC2` 成立。前向 `InterleaveFromPlanes` 从平面直接 16×8，精度通过，不要加回铺列。
 - 前向少开核的门槛是 65536 个复数，不是 8192。8192 只留在反向。
-- 评测不要再写死某台开发机的容器名和 `build.sh --pkg -v`。当前打包参数是 `--soc=Ascend910B1`。
+- 评测不要再写死某台开发机的容器名和 `build.sh --pkg -v`。当前打包参数是 `--soc=910b`。
 
 ## 2026-11-24 留下的实现
 

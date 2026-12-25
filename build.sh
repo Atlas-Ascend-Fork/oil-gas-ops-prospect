@@ -20,7 +20,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ASCENDC_ROOT="${SCRIPT_DIR}/ascendc"
 # 所有编译产物统一落到仓库根目录 output/
 OUTPUT_DIR="${OIL_GAS_OPS_OUTPUT_DIR:-${SCRIPT_DIR}/output}"
-WHEEL_DIR="${OUTPUT_DIR}/wheels"
 
 # shellcheck source=scripts/build_options.sh
 source "${SCRIPT_DIR}/scripts/build_options.sh"
@@ -108,9 +107,9 @@ maybe_clean_outputs() {
   local step="$1"
   if [[ "${ENABLE_CLEAN}" == "TRUE" ]]; then
     echo "[${step}] Cleaning AscendC build outputs..."
-    (cd "${ASCENDC_ROOT}" && OIL_GAS_OPS_OUTPUT_DIR="${OUTPUT_DIR}" python3 build.py clean)
+    (cd "${ASCENDC_ROOT}" && OIL_GAS_OPS_OUTPUT_DIR="${OUTPUT_DIR}" python3 build.py clean -v "${SOC_VERSION}")
   else
-    echo "[${step}] Skip clean (use --clean to clean ascendc/_work and output/ first)."
+    echo "[${step}] Skip clean (use --clean to clean the target SOC first)."
   fi
 }
 
@@ -130,7 +129,7 @@ build_opp_run() {
     build_args+=(-j "${JOBS}")
   fi
   (cd "${ASCENDC_ROOT}" && OIL_GAS_OPS_OUTPUT_DIR="${OUTPUT_DIR}" bash build.sh "${build_args[@]}")
-  RUN_PKG="$(latest_artifact "${OUTPUT_DIR}/${SOC_VERSION}" "*_opp_*.run")"
+  RUN_PKG="$(latest_artifact "${TARGET_DIR}" "cann-${SOC_VERSION}-oil-gas-ops_*.run")"
 }
 
 install_opp_run() {
@@ -146,11 +145,15 @@ build_python_wheel() {
   if [[ -n "${step}" ]]; then
     echo "[${step}] Building oil_gas_ops_prospect wheel..."
   fi
-  rm -rf "${SCRIPT_DIR}/build" "${SCRIPT_DIR}"/*.egg-info
-  mkdir -p "${WHEEL_DIR}"
-  (cd "${SCRIPT_DIR}" && OIL_GAS_OPS_ASCENDC_OPS="${OPS_LIST}" python3 setup.py bdist_wheel --dist-dir "${WHEEL_DIR}")
-  WHEEL_PATH="$(latest_artifact "${WHEEL_DIR}" "oil_gas_ops_prospect-*.whl")"
-  rm -rf "${SCRIPT_DIR}/build" "${SCRIPT_DIR}"/*.egg-info
+  local wheel_dir
+  wheel_dir="$(python3 "${ASCENDC_ROOT}/scripts/soc_ops.py" wheel-dir "$SOC_VERSION")"
+  local ops_array=() item
+  while IFS= read -r item; do
+    [[ -n "${item}" ]] && ops_array+=("${item}")
+  done < <(split_ops_list)
+  OIL_GAS_OPS_OUTPUT_DIR="${OUTPUT_DIR}" python3 "${ASCENDC_ROOT}/build.py" wheel \
+    -v "${SOC_VERSION}" --ops "${ops_array[@]}"
+  WHEEL_PATH="$(latest_artifact "${wheel_dir}" "cann_${SOC_VERSION}_oil_gas_ops-*.whl")"
 }
 
 install_python_wheel() {
@@ -158,7 +161,7 @@ install_python_wheel() {
   if [[ -n "${step}" ]]; then
     echo "[${step}] Installing wheel: ${WHEEL_PATH}"
   fi
-  python3 -m pip uninstall -y oil-gas-ops-prospect >/dev/null 2>&1 || true
+  python3 -m pip uninstall -y oil-gas-ops-prospect cann-910b-oil-gas-ops cann-910c-oil-gas-ops >/dev/null 2>&1 || true
   python3 - <<'PY'
 from pathlib import Path
 import shutil
@@ -203,7 +206,7 @@ print_build_summary() {
   local installed="$1"
   echo
   echo "[oil_gas_ops_prospect] Done."
-  echo "OPP package : ${RUN_PKG}"
+  if [[ -n "$RUN_PKG" ]]; then echo "OPP package : ${RUN_PKG}"; fi
   if [[ -n "${WHEEL_PATH}" ]]; then
     echo "Wheel       : ${WHEEL_PATH}"
   fi
@@ -223,8 +226,22 @@ run_build_pipeline() {
   echo "[oil_gas_ops_prospect] SOC_VERSION=${SOC_VERSION}"
   echo "[oil_gas_ops_prospect] OPS_LIST=${OPS_LIST}"
 
+  export OIL_GAS_OPS_OUTPUT_DIR="${OUTPUT_DIR}"
+  if [[ "$ENABLE_RELEASE" == TRUE ]]; then
+    local release_args=("--soc=$SOC_VERSION")
+    if [[ -n "$JOBS" ]]; then release_args+=("-j$JOBS"); fi
+    python3 "${ASCENDC_ROOT}/release.py" "${release_args[@]}"
+    return
+  fi
+  TARGET_DIR="$(python3 "${ASCENDC_ROOT}/scripts/soc_ops.py" output "${SOC_VERSION}")"
   RUN_PKG=""
   WHEEL_PATH=""
+
+  if [[ "${ENABLE_WHL}" == TRUE ]]; then
+    build_python_wheel "1/1"
+    print_build_summary FALSE
+    return 0
+  fi
 
   if [[ "${ENABLE_PACKAGE}" == "TRUE" ]]; then
     maybe_clean_outputs "1/2"
@@ -253,6 +270,7 @@ run_build_pipeline() {
 
 main() {
   checkopts "$@"
+  export OIL_GAS_OPS_SOC_VERSION="${SOC_VERSION}"
 
   export ASCEND_HOME_PATH="${ASCEND_HOME_PATH:-/usr/local/Ascend/cann-9.0.0}"
   export LD_LIBRARY_PATH="${ASCEND_HOME_PATH}/opp/vendors/customize/op_api/lib:${ASCEND_HOME_PATH}/lib64:${LD_LIBRARY_PATH:-}"

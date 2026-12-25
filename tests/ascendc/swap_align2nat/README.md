@@ -27,7 +27,7 @@ bash run_test.sh
 bash run_test.sh --mode precision
 bash run_test.sh --mode perf
 
-OIL_GAS_OPS_RUN_PKG=/path/to/oil_gas_ops_prospect_opp_*.run bash run_test.sh
+OIL_GAS_OPS_RUN_PKG=/path/to/cann-910b-oil-gas-ops_0.1.0_linux-aarch64.run bash run_test.sh
 ```
 
 ## 输出

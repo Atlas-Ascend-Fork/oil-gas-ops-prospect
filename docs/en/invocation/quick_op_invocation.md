@@ -52,7 +52,9 @@ export OIL_GAS_OPS_REQUIRE_ASCENDC_COMPLEX_MUL=1
 
 ### Backward
 
-`complex_mul` is wrapped in a `torch.autograd.Function`, so the backward calls `ComplexMulGrad` automatically:
+The full 910B package includes `ComplexMulGrad`. The 910C package supports only the AscendC forward pass. Python falls back to PyTorch for gradients when the backward operator is missing. With the AscendC path selected and `OIL_GAS_OPS_REQUIRE_ASCENDC_COMPLEX_MUL=1`, backward raises an error.
+
+This example uses the full 910B package.
 
 ```python
 ur.requires_grad_(True)
@@ -276,6 +278,8 @@ Behavior:
 - `padding="same"` requires a stride of 1; the constructor does not accept the `device` / `dtype` keyword arguments of `nn.Conv3d` (use `.to(...)` as above).
 
 ## Calling the aclnn APIs Directly
+
+The 910C OPP provides only the `aclnnComplexMul` forward interface. The following list applies to the full 910B package.
 
 With the OPP package installed, C++ code can call `aclnnComplexMul` / `aclnnComplexMulGrad` /
 `aclnnComplex64Mul` / `aclnnComplex64MulGrad` /

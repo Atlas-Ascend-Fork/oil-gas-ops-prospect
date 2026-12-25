@@ -52,7 +52,9 @@ export OIL_GAS_OPS_REQUIRE_ASCENDC_COMPLEX_MUL=1
 
 ### 反向
 
-`complex_mul` 是 `torch.autograd.Function` 封装，反向自动调用 `ComplexMulGrad`：
+910B 全量包提供 `ComplexMulGrad`。910C 仅提供 AscendC 前向。Python 在缺少反向算子时默认使用 PyTorch 计算梯度。选择 AscendC 路径并设置 `OIL_GAS_OPS_REQUIRE_ASCENDC_COMPLEX_MUL=1` 时，反向调用会报错。
+
+以下示例使用 910B 全量包。
 
 ```python
 ur.requires_grad_(True)
@@ -276,6 +278,8 @@ y_same = conv3d(x, weight, padding="same")
 - `padding="same"` 要求 stride 为 1；构造器不接受 `nn.Conv3d` 的 `device` / `dtype` 关键字，按上例用 `.to(...)` 迁移。
 
 ## 与 aclnn 接口直连
+
+910C 的 OPP 仅提供 `aclnnComplexMul` 前向接口。以下列表适用于 910B 全量包。
 
 安装 OPP 包后，C++ 侧可直接调用 `aclnnComplexMul` / `aclnnComplexMulGrad` /
 `aclnnComplex64Mul` / `aclnnComplex64MulGrad` /

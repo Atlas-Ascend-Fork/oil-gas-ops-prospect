@@ -1,14 +1,14 @@
-# GEMM vs FFT Flops
+# 矩阵乘法与 FFT 的计算量差异
 
-## Summary
+## 原理
 
-Last-axis kernel is dense DFT：每行 `n * (n//2+1)` 乘加。`torch.fft` 是 Cooley–Tukey。n=128 时 GEMM 大约多一个数量级 flop。大 batch / 5D 时 Cube + 少搬数仍能赢；小 1D 不要承诺必超原生 FFT。
+末轴内核用稠密 DFT，每行执行 `n * (n//2+1)` 次乘加。对于 `n=128`，矩阵乘法的浮点运算量约为 FFT 的十倍。大批量或五维输入可受益于 Cube 和较少的数据搬移，小规模一维输入不保证超过原生 FFT。
 
-## Use When
+## 适用场景
 
 - `128³` 末轴仍 ~0.8x，有人想「再改 tiling 就能到 2x」。
 - 评估是否该换算法（本 skill 包 **禁止** 换成 `torch.fft` 回退）。
 
-## Avoid When
+## 注意事项
 
 - 5D 已经 3x+：那是 host/搬数，不是 flop 叙事。

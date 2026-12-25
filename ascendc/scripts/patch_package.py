@@ -30,13 +30,13 @@ def _validate_name(value: str, label: str) -> None:
         raise ValueError(f"{label} 无效: '{value}'（仅允许字母、数字、_、-）")
 
 
-def renamed_run_filename(original_name: str, package_prefix: str) -> str:
-    """custom_opp_<os>_<arch>.run → <prefix>_opp_<os>_<arch>.run"""
-    if package_prefix == "custom":
-        return original_name
-    if original_name.startswith("custom_opp_"):
-        return f"{package_prefix}_opp_{original_name[len('custom_opp_'):]}"
-    return original_name.replace("custom", package_prefix, 1)
+def renamed_run_filename(original_name: str, package: str, soc: str, version: str) -> str:
+    """按发布规范从 CPack 文件名提取实际目标架构。"""
+    _validate_name(package, "package")
+    match = re.search(r"_(aarch64|x86_64)\.run$", original_name)
+    if not match:
+        raise ValueError(f"无法识别 OPP 目标架构: {original_name}")
+    return f"cann-{soc}-{package}_{version}_linux-{match[1]}.run"
 
 
 def patch_package_config(
@@ -54,8 +54,7 @@ def patch_package_config(
     cache["vendor_name"]["value"] = vendor_name
     preset_path.write_text(json.dumps(data, indent=4) + "\n", encoding="utf-8")
 
-    example = renamed_run_filename("custom_opp_openEuler_aarch64.run", package_name)
-    print(f"[patch] vendor_name={vendor_name}, run 前缀: custom → {package_name} (例: {example})")
+    print(f"[patch] vendor_name={vendor_name}, package={package_name}")
 
 
 def main(argv: list[str] | None = None) -> int:

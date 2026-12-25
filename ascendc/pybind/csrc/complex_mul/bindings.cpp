@@ -30,12 +30,13 @@ aclnnStatus aclnnComplexMulGetWorkspaceSize(const aclTensor* ur, const aclTensor
                                             uint64_t* workspaceSize, aclOpExecutor** executor);
 aclnnStatus aclnnComplexMul(void* workspace, uint64_t workspaceSize, aclOpExecutor* executor, aclrtStream stream);
 
-aclnnStatus aclnnComplexMulGradGetWorkspaceSize(const aclTensor* gwr, const aclTensor* gwi, const aclTensor* ur,
-                                                const aclTensor* ui, const aclTensor* vr, const aclTensor* vi,
-                                                const aclTensor* gurOut, const aclTensor* guiOut,
-                                                const aclTensor* gvrOut, const aclTensor* gviOut,
-                                                uint64_t* workspaceSize, aclOpExecutor** executor);
-aclnnStatus aclnnComplexMulGrad(void* workspace, uint64_t workspaceSize, aclOpExecutor* executor, aclrtStream stream);
+// A3 当前 OPP 只交付 ComplexMul。Grad 用弱符号，缺库时前向仍可加载。
+__attribute__((weak)) aclnnStatus aclnnComplexMulGradGetWorkspaceSize(
+    const aclTensor* gwr, const aclTensor* gwi, const aclTensor* ur, const aclTensor* ui, const aclTensor* vr,
+    const aclTensor* vi, const aclTensor* gurOut, const aclTensor* guiOut, const aclTensor* gvrOut,
+    const aclTensor* gviOut, uint64_t* workspaceSize, aclOpExecutor** executor);
+__attribute__((weak)) aclnnStatus aclnnComplexMulGrad(void* workspace, uint64_t workspaceSize, aclOpExecutor* executor,
+                                                      aclrtStream stream);
 }
 
 namespace {
@@ -100,7 +101,8 @@ std::vector<at::Tensor> complex_mul_forward(const at::Tensor& ur, const at::Tens
     aclTensor* wrT = CreateNdTensor(shape, packed.data_ptr(), numel * 2);
     aclTensor* wiT = CreateNdTensor(shape, packed.data_ptr());
 
-    aclrtStream stream = c10_npu::getCurrentNPUStream().stream(false);
+    // 直接下发 ACL 前先提交 torch_npu 队列中的输入算子，保证同一流上的执行顺序。
+    aclrtStream stream = c10_npu::getCurrentNPUStream().stream(true);
     uint64_t workspaceSize = 0;
     aclOpExecutor* executor = nullptr;
     auto ret = aclnnComplexMulGetWorkspaceSize(urT, uiT, vrT, viT, wrT, wiT, &workspaceSize, &executor);
@@ -132,9 +134,16 @@ std::vector<at::Tensor> complex_mul_forward(const at::Tensor& ur, const at::Tens
 
 namespace {
 
+bool ComplexMulGradAvailable()
+{
+    return aclnnComplexMulGradGetWorkspaceSize != nullptr && aclnnComplexMulGrad != nullptr;
+}
+
 void LaunchComplexMulGrad(const at::Tensor& gwr, const at::Tensor& gwi, const at::Tensor& ur, const at::Tensor& ui,
                           const at::Tensor& vr, const at::Tensor& vi, at::Tensor& packed)
 {
+    TORCH_CHECK(ComplexMulGradAvailable(),
+                "aclnnComplexMulGrad is not available in the installed OPP; A3 currently ships ComplexMul only");
     const auto shape = ShapeOf(ur);
     const int64_t numel = ur.numel();
     aclTensor* gwrT = CreateNdTensor(shape, gwr.data_ptr());
@@ -148,7 +157,7 @@ void LaunchComplexMulGrad(const at::Tensor& gwr, const at::Tensor& gwi, const at
     aclTensor* gvrT = CreateNdTensor(shape, packed.data_ptr());
     aclTensor* gviT = CreateNdTensor(shape, packed.data_ptr());
 
-    aclrtStream stream = c10_npu::getCurrentNPUStream().stream(false);
+    aclrtStream stream = c10_npu::getCurrentNPUStream().stream(true);
     uint64_t workspaceSize = 0;
     aclOpExecutor* executor = nullptr;
     auto ret = aclnnComplexMulGradGetWorkspaceSize(gwrT, gwiT, urT, uiT, vrT, viT, gurT, guiT, gvrT, gviT,

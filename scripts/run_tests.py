@@ -162,6 +162,34 @@ def filter_ops(items: list[dict], ops: set[str] | None) -> list[dict]:
     return [it for it in items if it.get("op") in ops]
 
 
+def _soc_support():
+    ascendc_root = str(REPO_ROOT / "ascendc")
+    if ascendc_root not in sys.path:
+        sys.path.insert(0, ascendc_root)
+    from scripts.config import operators_for_soc, resolve_default_soc, soc_family
+    from scripts.manifest import list_operator_names
+
+    soc = resolve_default_soc()
+    return soc_family(soc), operators_for_soc(soc), set(list_operator_names())
+
+
+def filter_unsupported_soc_ops(items: list[dict], user_ops: set[str]) -> list[dict]:
+    """按卡型收集 NPU 测试，非 AscendC 后端目前只在 A2 上交付。"""
+    family, allowed, ascendc_ops = _soc_support()
+    if allowed is None:
+        return items
+    kept: list[dict] = []
+    for item in items:
+        op = item.get("op")
+        if op in allowed or (family == "a2" and op not in ascendc_ops):
+            kept.append(item)
+        elif op in user_ops:
+            raise SystemExit(f"[test] {family} does not support {op}")
+        else:
+            print(f"[test] skip {op}: unsupported on {family}")
+    return kept
+
+
 def run_ophost(jobs: int, gtest_filter: str, noexec: bool, cov: bool) -> JobResult:
     build_dir = REPO_ROOT / "ascendc" / "_work" / "ophost_ut"
     src = REPO_ROOT / "tests" / "ascendc" / "ophost"
@@ -471,7 +499,7 @@ def run_npu_script_case(ctx: SuiteContext, name: str, suite: str, cmd: list[str]
 
 # 各 collect_* 直接往 results 里追加，异常中断时 finally 仍能把已完成的 job 写进报告。
 def collect_st(ctx: SuiteContext, results: list[JobResult]) -> None:
-    items = filter_ops(ctx.catalog["st"], ctx.ops or None)
+    items = filter_unsupported_soc_ops(filter_ops(ctx.catalog["st"], ctx.ops or None), ctx.ops)
     mismatch = ops_mismatch("st", "st", "ST cases", items, ctx.ops)
     if mismatch is not None:
         results.append(mismatch)
@@ -480,7 +508,7 @@ def collect_st(ctx: SuiteContext, results: list[JobResult]) -> None:
 
 
 def collect_examples(ctx: SuiteContext, results: list[JobResult]) -> None:
-    items = filter_ops(ctx.catalog["examples"], ctx.ops or None)
+    items = filter_unsupported_soc_ops(filter_ops(ctx.catalog["examples"], ctx.ops or None), ctx.ops)
     mismatch = ops_mismatch("examples", "examples", "examples", items, ctx.ops)
     if mismatch is not None:
         results.append(mismatch)
@@ -491,7 +519,9 @@ def collect_examples(ctx: SuiteContext, results: list[JobResult]) -> None:
 def collect_npu_python(ctx: SuiteContext, modes: list[str], results: list[JobResult]) -> None:
     built_ops: set[str] = set()
     for mode in modes:
-        items = filter_ops(ctx.catalog["npu_python"], ctx.ops or None)
+        items = filter_unsupported_soc_ops(
+            filter_ops(ctx.catalog["npu_python"], ctx.ops or None), ctx.ops
+        )
         mismatch = ops_mismatch(mode, mode, "NPU python cases", items, ctx.ops)
         if mismatch is not None:
             results.append(mismatch)
@@ -500,6 +530,9 @@ def collect_npu_python(ctx: SuiteContext, modes: list[str], results: list[JobRes
 
 
 def collect_fft(ctx: SuiteContext, results: list[JobResult]) -> None:
+    if _soc_support()[0] == "a3":
+        results.append(JobResult("fft", "fft", SKIP, 0.0, "real_fft is not supported on A3"))
+        return
     fft_dir = REPO_ROOT / "tests" / "triton" / "real_fft"
     verify = fft_dir / "verify_triton_fft_real_128_3d.py"
     bench = fft_dir / "bench_opensource_perf.py"

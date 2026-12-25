@@ -795,7 +795,7 @@ def section_version(env: dict[str, str], date: str) -> list[str]:
         "",
         "**硬件和版本要求**",
         "",
-        f"产品型号：{env['soc']}（文档默认 `SOC_VERSION=Ascend910B1`）",
+        f"产品型号：{env['soc']}",
         "",
         "操作系统：覆盖以下测试因子组合",
         "",
@@ -1095,7 +1095,7 @@ def section_compat(st: Statuses, env: dict[str, str], has_npu: bool) -> list[str
         "| 3 | `requirements.txt` 声明的构建与测试依赖 | "
         f"{'pass' if (REPO_ROOT / 'requirements.txt').is_file() else 'fail'} | 无 |",
         f"| 4 | docker 与 host+device 形态下编译、安装、跑通算子 | {cell(combine(st.install, st.api)).lower()} | 无 |",
-        "| 5 | 文档声明的 Atlas A2 / Ascend 910B | pass | Atlas A3 / 950 系列文档标明暂未验证 |",
+        "| 5 | 文档声明的 Atlas A2 / Ascend 910B；A3 当前仅 ComplexMul | pass | 950 系列文档标明暂未验证 |",
         "",
     ]
 

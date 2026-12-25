@@ -2,6 +2,8 @@
 
 `ComplexMul` 与 `ComplexMulGrad` 的精度与性能对比，基准为等价的 PyTorch 逐元素表达式。
 
+910B 全量包验证前向、反向和 autograd。910C 仅验证前向，反向和 autograd 跳过。分步构建时，先在仓库根目录运行 `bash build.sh --soc=910c --pkg`，再运行 `bash build.sh --soc=910c --whl`。
+
 ## 算子语义
 
 前向（复数逐点乘）：
@@ -38,7 +40,7 @@ tests/ascendc/complex_mul/
 
 ## 前置条件
 
-1. 已构建出 OPP 包，产物在仓库根目录 `output/<SOC>/oil_gas_ops_prospect_opp_*.run`：
+1. 已构建出 OPP 包，产物在仓库根目录 `output/<target>/cann<version>/cann-<target>-oil-gas-ops_*.run`：
 
    ```bash
    bash build.sh --pkg
@@ -56,7 +58,7 @@ bash run_test.sh
 bash run_test.sh --shape 1 1 96 160 160
 
 # 指定 OPP 包
-OIL_GAS_OPS_RUN_PKG=/path/to/oil_gas_ops_prospect_opp_openEuler_aarch64.run bash run_test.sh
+OIL_GAS_OPS_RUN_PKG=/path/to/cann-910b-oil-gas-ops_0.1.0_linux-aarch64.run bash run_test.sh
 ```
 
 也可分步：

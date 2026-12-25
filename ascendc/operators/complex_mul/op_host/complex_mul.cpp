@@ -67,7 +67,7 @@ public:
         DeclareRequiredFloatNdIo(*this, {"ur", "ui", "vr", "vi"}, {"wr", "wi"});
         this->SetInferShape(ge::ComplexMulInferShape).SetInferDataType(ge::ComplexMulInferDataType);
         this->AICore().SetTiling(optiling::ComplexMulTilingFunc);
-        AddAscend910bElementwiseConfig(*this, "complex_mul");
+        AddA2A3ElementwiseConfig(*this, "complex_mul");
     }
 };
 

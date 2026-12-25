@@ -31,7 +31,7 @@ tests/ascendc/roi_align_rotated/
 1. 已构建 OPP 包：
 
    ```bash
-   bash build.sh --pkg --soc=Ascend910B3 --ops=roi_align_rotated,roi_align_rotated_grad
+   bash build.sh --pkg --soc=910b --ops=roi_align_rotated,roi_align_rotated_grad
    ```
 
 2. 真实 NPU（本机 910B3）与 `torch` / `torch_npu`。
@@ -45,7 +45,7 @@ bash run_test.sh --mode precision
 bash run_test.sh --mode perf
 
 # 指定 OPP 包
-OIL_GAS_OPS_RUN_PKG=/path/to/oil_gas_ops_prospect_opp_*.run bash run_test.sh
+OIL_GAS_OPS_RUN_PKG=/path/to/cann-910b-oil-gas-ops_0.1.0_linux-aarch64.run bash run_test.sh
 ```
 
 ## 输出

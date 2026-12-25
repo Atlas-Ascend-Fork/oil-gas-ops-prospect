@@ -30,7 +30,7 @@ fp32/fp16 走向量是精度设计（2201 fixpipe C 16bit 结构上限）。
 
 ## 前置条件
 
-1. 已构建出 OPP 包，产物在仓库根目录 `output/<SOC>/oil_gas_ops_prospect_opp_*.run`。
+1. 已构建出 OPP 包，产物在仓库根目录 `output/910b/cann<version>/cann-910b-oil-gas-ops_*.run`。
 2. **测试需在带 NPU 的机器上运行**，且环境内有 `torch` 与 `torch_npu`。
 
 ## 运行
@@ -40,7 +40,7 @@ cd tests/ascendc/fused_bias_softmax
 bash run_test.sh
 
 # 指定 OPP 包
-OIL_GAS_OPS_RUN_PKG=/path/to/oil_gas_ops_prospect_opp_*.run bash run_test.sh
+OIL_GAS_OPS_RUN_PKG=/path/to/cann-910b-oil-gas-ops_0.1.0_linux-aarch64.run bash run_test.sh
 ```
 
 容差约定：fp32 `max_diff ≤ 1e-5`；bf16 契约式 `atol=2e-2, rtol=4e-3`
