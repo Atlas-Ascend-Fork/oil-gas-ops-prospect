@@ -13,10 +13,9 @@ on:
         required: false
         type: string
         default: 'x64'
-      package_name:
-        required: false
+      soc:
+        required: true
         type: string
-        default: ''
       spec:
         required: false
         type: string
@@ -68,31 +67,33 @@ jobs:
             # torch 头文件要求 GCC>=9，镜像默认 gcc（>=15）满足；source 会遮蔽。
             source /home/jenkins/Ascend/cann/bin/setenv.bash
             # AscendC 算子包：msopgen 生成工程 -> opbuild/bisheng 编译 -> OPP .run
-            BuildAccelerate bash ascendc/build.sh
+            BuildAccelerate bash ascendc/build.sh -v "${{ inputs.soc }}"
           AC_SERVER_IP: ${{ vars.AC_SERVER_IP }}
       -
         name: collect_package
-        if: ${{ inputs.package_name != '' }}
         run: |
-          cd ${{ steps.process_checkout.outputs.path }}
+          set -eu
+          cd "${{ steps.process_checkout.outputs.path }}"
+          soc="${{ inputs.soc }}"
+          arch="${{ inputs.arch == 'arm64' && 'aarch64' || 'x86_64' }}"
+          set -- output/"$soc"/cann*/cann-"$soc"-oil-gas-ops_*_linux-"$arch".run
+          if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
+            echo "Expected exactly one OPP package for $soc/$arch, candidates: $*" >&2
+            exit 1
+          fi
           mkdir -p build_out
-          find output -name '*_opp_*.run' -exec cp {} build_out/ \;
-          find output -name '*.whl' -exec cp {} build_out/ \;
-          cd build_out
-          for f in *.run; do
-            [ -f "$f" ] || continue
-            [ "$f" = "${{ inputs.package_name }}" ] && continue
-            mv "$f" "${{ inputs.package_name }}"
-            echo "Renamed: $f -> ${{ inputs.package_name }}"
-            break
+          cp "$1" build_out/
+          for wheel in "${1%/*}"/wheels/torchnpu*/cann_"$soc"_oil_gas_ops-*_"$arch".whl; do
+            [ -f "$wheel" ] || continue
+            cp "$wheel" build_out/
           done
       -
         name: verify_package
-        if: ${{ inputs.package_name != '' }}
-        uses: cann/.gitcode/actions/verify-package@master
-        with:
-          workspace: ${{ steps.process_checkout.outputs.path }}
-          package_type: run
+        # 隔离 OPP 根目录。默认安装会生成卸载脚本依赖的 vendors/config.ini。
+        run: |
+          set -eu
+          cd "${{ steps.process_checkout.outputs.path }}"
+          bash scripts/verify_opp_package.sh build_out/*.run
       -
         name: upload
         uses: obs-upload
