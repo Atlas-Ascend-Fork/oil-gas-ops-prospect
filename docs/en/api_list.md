@@ -10,6 +10,7 @@ oil_gas_ops_prospect
 ├── complex_mul           # complex_mul, torch_complex_mul, torch_complex_mul_grad
 ├── haar_dwt1d            # haar_dwt1d, torch_haar_dwt1d
 ├── complex64_mul         # complex64_mul, torch_complex64_mul, torch_complex64_mul_grad
+├── local_peak_mask1d     # local_peak_mask1d, torch_local_peak_mask1d
 ├── fused_bias_softmax    # fused_bias_softmax, fused_softmax_grad, attention_core, torch_*
 ├── conv3d_gelu           # conv3d_gelu
 ├── custom_gru_v2         # custom_gru_v2, CustomGRU
@@ -175,6 +176,36 @@ def torch_complex64_mul_grad(
 ```
 
 The formulas and constraints are those of [Operator List · Complex64Mul / Complex64MulGrad](op_list.md#complex64mul). Neither uses the NPU custom operator.
+
+---
+
+## `oil_gas_ops_prospect.local_peak_mask1d`
+
+### `local_peak_mask1d`
+
+`local_peak_mask1d(x: torch.Tensor) -> torch.Tensor`
+
+`x` (`float32 [B, T]`) → `mask` (`bool [B, T]`)
+
+Only interior samples strictly above both neighbors qualify. Endpoints and plateaus are never marked. Traces shorter than three samples yield all false.
+
+Supply a contiguous ND tensor with positive dimensions and finite values. The output dtype is bool.
+
+`OIL_GAS_OPS_LOCAL_PEAK_MASK1D_IMPL` defaults to `torch`. Set it to `ascendc` or `auto` to use the Ascend C extension on NPU inputs. Set `OIL_GAS_OPS_REQUIRE_ASCENDC_LOCAL_PEAK_MASK1D=1` to disallow fallback to PyTorch. The public API uses `autograd.Function.apply`. The result is non-differentiable and carries no gradient. [On-device results · Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/local_peak_mask1d_precision_perf.md)
+
+```python
+import os
+import torch
+import torch_npu
+from oil_gas_ops_prospect.local_peak_mask1d import local_peak_mask1d
+
+os.environ["OIL_GAS_OPS_LOCAL_PEAK_MASK1D_IMPL"] = "ascendc"
+x = torch.tensor([[-2., -1., -3., 0.]]).to("npu:0")
+mask = local_peak_mask1d(x)
+print(mask.cpu())
+```
+
+[Build and test](../../tests/ascendc/local_peak_mask1d/README.md) · [ACLNN](../../examples/aclnn/local_peak_mask1d/)
 
 ---
 
@@ -847,6 +878,7 @@ Once the OPP `.run` package is installed, the CANN side uses the standard two-ph
 | `aclnnComplexMul` / `aclnnComplexMulGetWorkspaceSize` | `ComplexMul` | `ur, ui, vr, vi → wr, wi` | all `float32` / `ND`, identical shapes |
 | `aclnnHaarDwt1d` / `aclnnHaarDwt1dGetWorkspaceSize` | `HaarDwt1d` | `x → a, d` | `float32` / `ND` |
 | `aclnnComplexMulGrad` / `aclnnComplexMulGradGetWorkspaceSize` | `ComplexMulGrad` | `gwr, gwi, ur, ui, vr, vi → gur, gui, gvr, gvi` | all `float32` / `ND`, identical shapes (910B only) |
+| `aclnnLocalPeakMask1d` / `aclnnLocalPeakMask1dGetWorkspaceSize` | `LocalPeakMask1d` | `x → mask` | `float32 → bool` / `ND` |
 | `aclnnComplex64Mul` / `aclnnComplex64MulGetWorkspaceSize` | `Complex64Mul` | `u, v → w` | all `complex64` / `ND`, identical shapes |
 | `aclnnComplex64MulGrad` / `aclnnComplex64MulGradGetWorkspaceSize` | `Complex64MulGrad` | `gw, u, v → gu, gv` | all `complex64` / `ND`, identical shapes; `gu` and `gv` are independent outputs |
 | `aclnnFusedBiasSoftmax` / `aclnnFusedBiasSoftmaxGetWorkspaceSize` | `FusedBiasSoftmax` | `x, bias1, bias2 → y` | `bias1`/`bias2` may be `nullptr`; `y` may alias `x` |
@@ -879,6 +911,8 @@ Custom environment variables all use the `OIL_GAS_OPS_` prefix.
 | `OIL_GAS_OPS_HAAR_DWT1D_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `haar_dwt1d` |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_HAAR_DWT1D` | `0` / `1` | `0` | `haar_dwt1d` requires the Ascend C path |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_COMPLEX_MUL` | `0` / `1` | `0` | set to `1` to forbid the PyTorch fallback and raise on an AscendC failure |
+| `OIL_GAS_OPS_LOCAL_PEAK_MASK1D_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `local_peak_mask1d` |
+| `OIL_GAS_OPS_REQUIRE_ASCENDC_LOCAL_PEAK_MASK1D` | `0` / `1` | `0` | `local_peak_mask1d` requires the Ascend C path |
 | `OIL_GAS_OPS_COMPLEX64_MUL_IMPL` | `torch` / `ascendc` / `auto` | `torch` | implementation selection for `complex64_mul` |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_COMPLEX64_MUL` | `0` / `1` | `0` | set to `1` to forbid the PyTorch fallback and raise on an AscendC failure |
 | `OIL_GAS_OPS_FUSED_BIAS_SOFTMAX_IMPL` | `torch` / `ascendc` / `auto` | `torch` | implementation selection for `fused_bias_softmax` / `fused_bias_softmax_` / `fused_softmax_grad` / `fused_softmax_grad_` / `attention_core` |

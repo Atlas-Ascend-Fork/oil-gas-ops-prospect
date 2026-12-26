@@ -12,6 +12,7 @@ This repository provides AscendC/CANN OPP, Triton-Ascend and Composite-Torch (pu
 | `ComplexMul` | AscendC | `aclnnComplexMul` / `complex_mul` | [`ascendc/operators/complex_mul/`](../../ascendc/operators/complex_mul/) | complex element-wise multiply | `float32` / `ND` | Ascend 910B; Atlas A3 (`Ascend910_93`) |
 | `HaarDwt1d` | AscendC | `aclnnHaarDwt1d` / `haar_dwt1d` | [`ascendc/operators/haar_dwt1d/`](../../ascendc/operators/haar_dwt1d/) | Single-level Haar transform | `float32` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/haar_dwt1d_precision_perf.md) |
 | `ComplexMulGrad` | AscendC | `aclnnComplexMulGrad` (the backward is driven by the autograd of `complex_mul`) | [`ascendc/operators/complex_mul_grad/`](../../ascendc/operators/complex_mul_grad/) | backward of `ComplexMul` | `float32` / `ND` | Ascend 910B |
+| `LocalPeakMask1d` | AscendC | `aclnnLocalPeakMask1d` / `local_peak_mask1d` | [`ascendc/operators/local_peak_mask1d/`](../../ascendc/operators/local_peak_mask1d/) | Strict local peak mask | `float32 → bool` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/local_peak_mask1d_precision_perf.md) |
 | `Complex64Mul` | AscendC | `aclnnComplex64Mul` / `complex64_mul` | [`ascendc/operators/complex64_mul/`](../../ascendc/operators/complex64_mul/) | interleaved `complex64` multiply, replaces `u * v` | `complex64` / `ND` | Ascend 910B |
 | `Complex64MulGrad` | AscendC | `aclnnComplex64MulGrad` (the backward is driven by the autograd of `complex64_mul`) | [`ascendc/operators/complex64_mul_grad/`](../../ascendc/operators/complex64_mul_grad/) | backward of `Complex64Mul` | `complex64` / `ND` | Ascend 910B |
 | `FusedBiasSoftmax` | AscendC | `aclnnFusedBiasSoftmax` / `fused_bias_softmax` / `fused_bias_softmax_` | [`ascendc/operators/fused_bias_softmax/`](../../ascendc/operators/fused_bias_softmax/) | `softmax(x + bias1 + bias2, -1)`; Python APIs provide out-of-place and in-place forms | `fp32` / `fp16` / `bf16` / `ND` | Ascend 910B |
@@ -144,6 +145,20 @@ g_{v_i} &= -g_{w_r} u_i + g_{w_i} u_r
 - **AIV-only**. The backward UB model uses 21 tiles (double buffering for 6 inputs and 4 outputs, plus tmp).
 - The tiling algorithm lives in `op_host/complex_mul_grad_tiling_core.h`, shares `og_elementwise_tiling.h` with the forward, and is covered by the same ophost UT.
 - C++ / aclnn can call it directly; from Python it is only triggered through `complex_mul(...).backward()`.
+
+---
+
+### LocalPeakMask1d
+
+Strict local peak mask
+
+`x` (`float32 [B, T]`) → `mask` (`bool [B, T]`)
+
+`mask[i] = (0 < i < T−1) and (x[i] > x[i−1]) and (x[i] > x[i+1])`
+
+Only interior samples strictly above both neighbors qualify. Endpoints and plateaus are never marked. Traces shorter than three samples yield all false.
+
+Supply a contiguous ND tensor with positive dimensions and finite values. The output dtype is bool.
 
 ---
 

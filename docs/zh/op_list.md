@@ -12,6 +12,7 @@
 | `ComplexMul` | AscendC | `aclnnComplexMul` / `complex_mul` | [`ascendc/operators/complex_mul/`](../../ascendc/operators/complex_mul/) | 复数逐点乘 | `float32` / `ND` | Ascend 910B；Atlas A3（`Ascend910_93`） |
 | `HaarDwt1d` | AscendC | `aclnnHaarDwt1d` / `haar_dwt1d` | [`ascendc/operators/haar_dwt1d/`](../../ascendc/operators/haar_dwt1d/) | 一维 Haar 小波分解 | `float32` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/haar_dwt1d_precision_perf.md) |
 | `ComplexMulGrad` | AscendC | `aclnnComplexMulGrad`（反向由 `complex_mul` 的 autograd 调用） | [`ascendc/operators/complex_mul_grad/`](../../ascendc/operators/complex_mul_grad/) | `ComplexMul` 的反向 | `float32` / `ND` | Ascend 910B |
+| `LocalPeakMask1d` | AscendC | `aclnnLocalPeakMask1d` / `local_peak_mask1d` | [`ascendc/operators/local_peak_mask1d/`](../../ascendc/operators/local_peak_mask1d/) | 地震道局部峰值掩码 | `float32 → bool` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/local_peak_mask1d_precision_perf.md) |
 | `Complex64Mul` | AscendC | `aclnnComplex64Mul` / `complex64_mul` | [`ascendc/operators/complex64_mul/`](../../ascendc/operators/complex64_mul/) | 交错 `complex64` 逐点乘，替换 `u * v` | `complex64` / `ND` | Ascend 910B |
 | `Complex64MulGrad` | AscendC | `aclnnComplex64MulGrad`（反向由 `complex64_mul` 的 autograd 调用） | [`ascendc/operators/complex64_mul_grad/`](../../ascendc/operators/complex64_mul_grad/) | `Complex64Mul` 的反向 | `complex64` / `ND` | Ascend 910B |
 | `FusedBiasSoftmax` | AscendC | `aclnnFusedBiasSoftmax` / `fused_bias_softmax` / `fused_bias_softmax_` | [`ascendc/operators/fused_bias_softmax/`](../../ascendc/operators/fused_bias_softmax/) | `softmax(x + bias1 + bias2, -1)`；Python API 有独立输出和原地两种形式 | `fp32` / `fp16` / `bf16` / `ND` | Ascend 910B |
@@ -144,6 +145,20 @@ g_{v_i} &= -g_{w_r} u_i + g_{w_i} u_r
 - **AIV-only**。反向 UB 模型为 21 份 tile（6 路输入 + 4 路输出的 double buffer + tmp）。
 - 切分算法在 `op_host/complex_mul_grad_tiling_core.h`，与前向共用 `og_elementwise_tiling.h`，由同一份 ophost UT 覆盖。
 - C++ / aclnn 可单独调用；Python 只通过 `complex_mul(...).backward()` 触发。
+
+---
+
+### LocalPeakMask1d
+
+[地震道局部峰值掩码](../../docs/experiment/design/local_peak_mask1d/local_peak_mask1d算子设计文档.md)
+
+`x` (`float32 [B, T]`) → `mask` (`bool [B, T]`)
+
+`mask[i] = (0 < i < T−1) and (x[i] > x[i−1]) and (x[i] > x[i+1])`
+
+内部采样须严格大于两个邻点。负值也能形成峰值，平顶上的等高点均不标记。首尾恒为 `False`，道长不足 3 时整道为 `False`。
+
+输入为连续 ND 张量，各维均为正，元素须有限。输出为布尔值。
 
 ---
 

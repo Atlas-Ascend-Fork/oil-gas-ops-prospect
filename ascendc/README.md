@@ -207,6 +207,7 @@ CANN 内部框架头（`op_host/tiling_base.h`、`op_host/tiling_templates_regis
 | `complex_mul` | `ComplexMul` | `aclnnComplexMul` | `oil_gas_ops_prospect.complex_mul.complex_mul` | 四路 float 复数逐点乘（AIV-only） |
 | `haar_dwt1d` | `HaarDwt1d` | `aclnnHaarDwt1d` | `oil_gas_ops_prospect.haar_dwt1d.haar_dwt1d` | [一维 Haar 小波分解](operators/haar_dwt1d/README.md)（[Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../tests/reports/haar_dwt1d_precision_perf.md)） |
 | `complex_mul_grad` | `ComplexMulGrad` | `aclnnComplexMulGrad` | 由 `complex_mul` 的 autograd 调用 | 上者的反向（AIV-only） |
+| `local_peak_mask1d` | `LocalPeakMask1d` | `aclnnLocalPeakMask1d` | `oil_gas_ops_prospect.local_peak_mask1d.local_peak_mask1d` | [地震道局部峰值掩码](operators/local_peak_mask1d/README.md)（[Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../tests/reports/local_peak_mask1d_precision_perf.md)） |
 | `fused_bias_softmax` | `FusedBiasSoftmax` | `aclnnFusedBiasSoftmax` | `oil_gas_ops_prospect.fused_bias_softmax.fused_bias_softmax` | `softmax(x+bias1+bias2,-1)`；底层 aclnn 可原地写回传入扩展的连续 `x` |
 | `fused_softmax_grad` | `FusedSoftmaxGrad` | `aclnnFusedSoftmaxGrad` | `oil_gas_ops_prospect.fused_bias_softmax.fused_softmax_grad` | 注意力 softmax JVP；底层 aclnn 可原地覆写传入扩展的连续 `probs` |
 | `conv3d_gelu` | `Conv3DGelu` | `aclnnConv3dGeluCustom` | `oil_gas_ops_prospect.conv3d_gelu.conv3d_gelu` | conv3d + tanh GELU，cube+vector，省掉中间激活 |

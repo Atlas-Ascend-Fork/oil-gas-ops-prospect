@@ -26,6 +26,11 @@
       "run": "tests/st/aclnnComplex64Mul/run.sh"
     },
     {
+      "op": "local_peak_mask1d",
+      "name": "aclnnLocalPeakMask1d",
+      "run": "tests/st/aclnnLocalPeakMask1d/run.sh"
+    },
+    {
       "op": "complex64_mul_grad",
       "name": "aclnnComplex64MulGrad",
       "run": "tests/st/aclnnComplex64MulGrad/run.sh"
@@ -91,6 +96,10 @@
     {
       "op": "fused_bias_softmax",
       "script": "tests/ascendc/fused_bias_softmax/test_fused_bias_softmax_npu.py"
+    },
+    {
+      "op": "local_peak_mask1d",
+      "script": "tests/ascendc/local_peak_mask1d/test_local_peak_mask1d.py"
     },
     {
       "op": "conv3d_gelu",
@@ -161,6 +170,10 @@
     {
       "op": "complex64_mul",
       "run": "examples/aclnn/complex64_mul/run.sh"
+    },
+    {
+      "op": "local_peak_mask1d",
+      "run": "examples/aclnn/local_peak_mask1d/run.sh"
     },
     {
       "op": "complex64_mul_grad",
