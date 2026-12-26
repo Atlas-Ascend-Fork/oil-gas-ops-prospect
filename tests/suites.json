@@ -94,6 +94,11 @@
       "op": "swap_align2nat_grad",
       "name": "aclnnSwapAlign2NatGrad",
       "run": "tests/st/aclnnSwapAlign2NatGrad/run.sh"
+    },
+    {
+      "op": "trace_zero_crossing_rate",
+      "name": "aclnnTraceZeroCrossingRate",
+      "run": "tests/st/aclnnTraceZeroCrossingRate/run.sh"
     }
   ],
   "npu_python": [
@@ -172,6 +177,10 @@
     {
       "op": "spectral_mlp",
       "script": "tests/triton/spectral_mlp/verify_spectral_mlp.py"
+    },
+    {
+      "op": "trace_zero_crossing_rate",
+      "script": "tests/ascendc/trace_zero_crossing_rate/test_trace_zero_crossing_rate.py"
     },
     {
       "op": "custom_gru_v2",
@@ -262,6 +271,10 @@
     {
       "op": "swap_align2nat",
       "run": "examples/aclnn/swap_align2nat/run.sh"
+    },
+    {
+      "op": "trace_zero_crossing_rate",
+      "run": "examples/aclnn/trace_zero_crossing_rate/run.sh"
     },
     {
       "op": "swap_align2nat_grad",

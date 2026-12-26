@@ -24,6 +24,7 @@ oil_gas_ops_prospect
 ├── trace_agc_rms         # trace_agc_rms, torch_trace_agc_rms
 ├── complex_reciprocal   # complex_reciprocal（z 或 xr, xi 两种形式）
 ├── complex_exp          # complex_exp
+├── trace_zero_crossing_rate # trace_zero_crossing_rate, torch_trace_zero_crossing_rate
 ├── interpolate           # interpolate, bilinear, trilinear
 ├── spectral_mlp          # spectral_mlp
 ├── conv3d_custom         # Conv3d；functional 子模块： conv3d
@@ -872,6 +873,36 @@ def conv3d(
 
 ---
 
+## `oil_gas_ops_prospect.trace_zero_crossing_rate`
+
+### `trace_zero_crossing_rate`
+
+`trace_zero_crossing_rate(x: torch.Tensor) -> torch.Tensor`
+
+`x` (`float32 [B, T]`) → `rate` (`float32 [B]`)
+
+以 `x < 0` 判断负值，正零和负零都归入非负侧。变号次数除以 `T − 1`，单点道返回零。例如 `[-1, 0, -1]` 发生两次变号，结果为 1。
+
+输入为连续 ND 张量，各维均为正，元素须有限。Ascend C 路径要求 `T−1 ≤ 2147483647`。
+
+`OIL_GAS_OPS_TRACE_ZERO_CROSSING_RATE_IMPL` 默认为 `torch`。设为 `ascendc` 或 `auto` 后，NPU 张量使用 Ascend C 扩展。再设 `OIL_GAS_OPS_REQUIRE_ASCENDC_TRACE_ZERO_CROSSING_RATE=1` 会拒绝回退到 PyTorch。公开接口通过 `autograd.Function.apply` 调用。NPU 端使用 C++ 的 `torch::autograd::Function::apply`。过零率不可微，输出不参与梯度计算。 [上板结果 · Ascend 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/trace_zero_crossing_rate_precision_perf.md)
+
+```python
+import os
+import torch
+import torch_npu
+from oil_gas_ops_prospect.trace_zero_crossing_rate import trace_zero_crossing_rate
+
+os.environ["OIL_GAS_OPS_TRACE_ZERO_CROSSING_RATE_IMPL"] = "ascendc"
+x = torch.tensor([[-1., 0., -1.], [1., 1., 1.]]).to("npu:0")
+rate = trace_zero_crossing_rate(x)
+print(rate.cpu())
+```
+
+[编译和验证](../../tests/ascendc/trace_zero_crossing_rate/README.md) · [ACLNN](../../examples/aclnn/trace_zero_crossing_rate/)
+
+---
+
 ## `oil_gas_ops_prospect.conv3d_gelu`
 
 ### `conv3d_gelu`
@@ -1016,6 +1047,7 @@ TensorMask `SwapAlign2Nat`。`x [N,C,H,W]` 且 `C` 为完全平方数；返回
 | `aclnnTraceAgcRms` / `aclnnTraceAgcRmsGetWorkspaceSize` | `TraceAgcRms` | `x, window, epsilon → y` | `float32` / `ND` |
 | `aclnnROIAlignRotated` / `aclnnROIAlignRotatedGetWorkspaceSize` | `ROIAlignRotated` | `input, rois, spatial_scale, pooled_height, pooled_width, sampling_ratio → out` | 输出 `[K,C,PH,PW]` |
 | `aclnnROIAlignRotatedGrad` / `aclnnROIAlignRotatedGradGetWorkspaceSize` | `ROIAlignRotatedGrad` | `grad_output, rois, spatial_scale, pooled_height, pooled_width, sampling_ratio, N, C, H, W → grad_input` | 输出 `[N,C,H,W]` |
+| `aclnnTraceZeroCrossingRate` / `aclnnTraceZeroCrossingRateGetWorkspaceSize` | `TraceZeroCrossingRate` | `x → rate` | `float32` / `ND` |
 | `aclnnSwapAlign2Nat` / `aclnnSwapAlign2NatGetWorkspaceSize` | `SwapAlign2Nat` | `x, lambda_val, pad_val → y` | 输出 `[N,V'U',H',W']` |
 | `aclnnSwapAlign2NatGrad` / `aclnnSwapAlign2NatGradGetWorkspaceSize` | `SwapAlign2NatGrad` | `grad_output, lambda_val, N, C, H, W → grad_input` | 输出 `[N,C,H,W]` |
 
@@ -1059,6 +1091,8 @@ Triton 算子没有 aclnn 入口。
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_TRACE_AGC_RMS` | `0` / `1` | `0` | `trace_agc_rms` 强制使用 Ascend C |
 | `OIL_GAS_OPS_ROI_ALIGN_ROTATED_IMPL` | `torch` / `ascendc` / `auto` | `auto` | `roi_align_rotated` 的实现选择 |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_ROI_ALIGN_ROTATED` | `0` / `1` | `0` | 置 `1` 时禁止回退到 PyTorch |
+| `OIL_GAS_OPS_TRACE_ZERO_CROSSING_RATE_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `trace_zero_crossing_rate` |
+| `OIL_GAS_OPS_REQUIRE_ASCENDC_TRACE_ZERO_CROSSING_RATE` | `0` / `1` | `0` | `trace_zero_crossing_rate` 强制使用 Ascend C |
 | `OIL_GAS_OPS_SWAP_ALIGN2NAT_IMPL` | `torch` / `ascendc` / `auto` | `auto` | `swap_align2nat` 的实现选择 |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_SWAP_ALIGN2NAT` | `0` / `1` | `0` | 置 `1` 时禁止回退到 PyTorch |
 | `OIL_GAS_OPS_RECIP_BLOCK` | 正整数（2 的幂） | `2048` | `complex_reciprocal` 的 tile 大小（向下取整到 2 的幂，钳制 `[16, 2048]`）；显式传入的 `block_size` 参数优先 |

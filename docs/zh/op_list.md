@@ -26,6 +26,7 @@
 | `TraceAgcRms` | AscendC | `aclnnTraceAgcRms` / `trace_agc_rms` | [`ascendc/operators/trace_agc_rms/`](../../ascendc/operators/trace_agc_rms/) | 地震道局部均方根自动增益控制 | `float32` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/trace_agc_rms_precision_perf.md) |
 | `CustomGRUV2` | AscendC | `aclnnCustomGRUV2` / `custom_gru_v2` | [`ascendc/operators/custom_gru_v2/`](../../ascendc/operators/custom_gru_v2/) | 单层 GRU 融合 kernel（gate 行序 [r; z; n] 与 PyTorch nn.GRU 一致，tanh 用 2·sigmoid(2x)−1 稳定形式），单向/双向，反向由 Python autograd 承担 | `float32` / `ND` | Ascend 910B |
 | `ROIAlignRotated` | AscendC | `aclnnROIAlignRotated` / `roi_align_rotated` | [`ascendc/operators/roi_align_rotated/`](../../ascendc/operators/roi_align_rotated/) | 旋转 ROIAlign：`input[N,C,H,W] + rois[K,6] -> out[K,C,PH,PW]` | `float32` / `ND` | Ascend 910B |
+| `TraceZeroCrossingRate` | AscendC | `aclnnTraceZeroCrossingRate` / `trace_zero_crossing_rate` | [`ascendc/operators/trace_zero_crossing_rate/`](../../ascendc/operators/trace_zero_crossing_rate/) | 地震道过零率计算 | `float32` / `ND` | [Ascend 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/trace_zero_crossing_rate_precision_perf.md) |
 | `ROIAlignRotatedGrad` | AscendC | `aclnnROIAlignRotatedGrad`（反向由 `roi_align_rotated` 的 autograd 调用） | [`ascendc/operators/roi_align_rotated_grad/`](../../ascendc/operators/roi_align_rotated_grad/) | `ROIAlignRotated` 的反向 | `float32` / `ND` | Ascend 910B |
 | `SwapAlign2Nat` | AscendC | `aclnnSwapAlign2Nat` / `swap_align2nat` | [`ascendc/operators/swap_align2nat/`](../../ascendc/operators/swap_align2nat/) | TensorMask SwapAlign2Nat：16 点四维线性插值 | `float32` / `ND` | Ascend 910B |
 | `SwapAlign2NatGrad` | AscendC | `aclnnSwapAlign2NatGrad`（反向由 `swap_align2nat` 的 autograd 调用） | [`ascendc/operators/swap_align2nat_grad/`](../../ascendc/operators/swap_align2nat_grad/) | `SwapAlign2Nat` 的反向 | `float32` / `ND` | Ascend 910B |
@@ -519,6 +520,20 @@ g_{n,c,y_l,x_l} \mathrel{+}= \frac{g^{out}_{k,c,ph,pw} w_1}{g_h g_w},\quad \ldot
 
 - 切分覆盖性由 ophost UT 断言：每个 grad_input 元素恰好被一个核处理一次。
 - 精度验收：fp32 `max_abs ≤ 1e-5`；测试同前向目录。
+
+---
+
+### TraceZeroCrossingRate
+
+[地震道过零率计算](../../docs/experiment/design/trace_zero_crossing_rate/trace_zero_crossing_rate算子设计文档.md)
+
+`x` (`float32 [B, T]`) → `rate` (`float32 [B]`)
+
+`rate = count((x[i−1] < 0) != (x[i] < 0), i = 1…T−1) / (T−1)  (T > 1)`
+
+以 `x < 0` 判断负值，正零和负零都归入非负侧。变号次数除以 `T − 1`，单点道返回零。例如 `[-1, 0, -1]` 发生两次变号，结果为 1。
+
+输入为连续 ND 张量，各维均为正，元素须有限。Ascend C 路径要求 `T−1 ≤ 2147483647`。
 
 ---
 

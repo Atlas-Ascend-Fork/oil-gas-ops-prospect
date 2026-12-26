@@ -26,6 +26,7 @@ This repository provides AscendC/CANN OPP, Triton-Ascend and Composite-Torch (pu
 | `TraceAgcRms` | AscendC | `aclnnTraceAgcRms` / `trace_agc_rms` | [`ascendc/operators/trace_agc_rms/`](../../ascendc/operators/trace_agc_rms/) | RMS automatic gain control | `float32` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/trace_agc_rms_precision_perf.md) |
 | `CustomGRUV2` | AscendC | `aclnnCustomGRUV2` / `custom_gru_v2` | [`ascendc/operators/custom_gru_v2/`](../../ascendc/operators/custom_gru_v2/) | single-layer fused GRU kernel (gate order [r; z; n] matches PyTorch nn.GRU, tanh uses the 2·sigmoid(2x)−1 stable form), unidirectional/bidirectional, backward handled by Python autograd | `float32` / `ND` | Ascend 910B |
 | `ROIAlignRotated` | AscendC | `aclnnROIAlignRotated` / `roi_align_rotated` | [`ascendc/operators/roi_align_rotated/`](../../ascendc/operators/roi_align_rotated/) | rotated ROIAlign: `input[N,C,H,W] + rois[K,6] -> out[K,C,PH,PW]` | `float32` / `ND` | Ascend 910B |
+| `TraceZeroCrossingRate` | AscendC | `aclnnTraceZeroCrossingRate` / `trace_zero_crossing_rate` | [`ascendc/operators/trace_zero_crossing_rate/`](../../ascendc/operators/trace_zero_crossing_rate/) | Zero-crossing rate | `float32` / `ND` | [Ascend 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/trace_zero_crossing_rate_precision_perf.md) |
 | `ROIAlignRotatedGrad` | AscendC | `aclnnROIAlignRotatedGrad` (backward driven by `roi_align_rotated` autograd) | [`ascendc/operators/roi_align_rotated_grad/`](../../ascendc/operators/roi_align_rotated_grad/) | backward of `ROIAlignRotated` | `float32` / `ND` | Ascend 910B |
 | `SwapAlign2Nat` | AscendC | `aclnnSwapAlign2Nat` / `swap_align2nat` | [`ascendc/operators/swap_align2nat/`](../../ascendc/operators/swap_align2nat/) | TensorMask SwapAlign2Nat: 16-point 4D linear interpolation | `float32` / `ND` | Ascend 910B |
 | `SwapAlign2NatGrad` | AscendC | `aclnnSwapAlign2NatGrad` (backward driven by `swap_align2nat` autograd) | [`ascendc/operators/swap_align2nat_grad/`](../../ascendc/operators/swap_align2nat_grad/) | backward of `SwapAlign2Nat` | `float32` / `ND` | Ascend 910B |
@@ -522,6 +523,20 @@ accumulates in UB and writes the slab back.
 - Row coverage, 64B alignment and the UB budget are asserted by ophost UT.
 - At most 128KB UB per core; extremely large `W` falls back to the per-element scalar path.
 - Precision: fp32 `max_abs <= 1e-5`; tests share the forward directory.
+
+---
+
+### TraceZeroCrossingRate
+
+Zero-crossing rate
+
+`x` (`float32 [B, T]`) → `rate` (`float32 [B]`)
+
+`rate = count((x[i−1] < 0) != (x[i] < 0), i = 1…T−1) / (T−1)  (T > 1)`
+
+Count sign changes between adjacent samples. Both signed zeros are nonnegative. Return zero for a singleton trace.
+
+Supply a contiguous ND tensor with positive dimensions and finite values. The Ascend C path requires T−1 ≤ 2147483647.
 
 ---
 

@@ -24,6 +24,7 @@ oil_gas_ops_prospect
 ├── trace_agc_rms         # trace_agc_rms, torch_trace_agc_rms
 ├── complex_reciprocal    # complex_reciprocal (either z or xr, xi)
 ├── complex_exp           # complex_exp
+├── trace_zero_crossing_rate # trace_zero_crossing_rate, torch_trace_zero_crossing_rate
 ├── interpolate           # interpolate, bilinear, trilinear
 ├── spectral_mlp          # spectral_mlp
 ├── conv3d_custom         # Conv3d; functional submodule: conv3d
@@ -875,6 +876,36 @@ A pure PyTorch functional compatibility implementation whose forward/backward is
 
 ---
 
+## `oil_gas_ops_prospect.trace_zero_crossing_rate`
+
+### `trace_zero_crossing_rate`
+
+`trace_zero_crossing_rate(x: torch.Tensor) -> torch.Tensor`
+
+`x` (`float32 [B, T]`) → `rate` (`float32 [B]`)
+
+Count sign changes between adjacent samples. Both signed zeros are nonnegative. Return zero for a singleton trace.
+
+Supply a contiguous ND tensor with positive dimensions and finite values. The Ascend C path requires T−1 ≤ 2147483647.
+
+`OIL_GAS_OPS_TRACE_ZERO_CROSSING_RATE_IMPL` defaults to `torch`. Set it to `ascendc` or `auto` to use the Ascend C extension on NPU inputs. Set `OIL_GAS_OPS_REQUIRE_ASCENDC_TRACE_ZERO_CROSSING_RATE=1` to disallow fallback to PyTorch. The public API uses `autograd.Function.apply`. The NPU path uses C++ `torch::autograd::Function::apply`. The zero crossing rate is non-differentiable. [On-device results · Ascend 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/trace_zero_crossing_rate_precision_perf.md)
+
+```python
+import os
+import torch
+import torch_npu
+from oil_gas_ops_prospect.trace_zero_crossing_rate import trace_zero_crossing_rate
+
+os.environ["OIL_GAS_OPS_TRACE_ZERO_CROSSING_RATE_IMPL"] = "ascendc"
+x = torch.tensor([[-1., 0., -1.], [1., 1., 1.]]).to("npu:0")
+rate = trace_zero_crossing_rate(x)
+print(rate.cpu())
+```
+
+[Build and test](../../tests/ascendc/trace_zero_crossing_rate/README.md) · [ACLNN](../../examples/aclnn/trace_zero_crossing_rate/)
+
+---
+
 ## `oil_gas_ops_prospect.conv3d_gelu`
 
 ### `conv3d_gelu`
@@ -1016,6 +1047,7 @@ Once the OPP `.run` package is installed, the CANN side uses the standard two-ph
 | `aclnnTraceAgcRms` / `aclnnTraceAgcRmsGetWorkspaceSize` | `TraceAgcRms` | `x, window, epsilon → y` | `float32` / `ND` |
 | `aclnnROIAlignRotated` / `aclnnROIAlignRotatedGetWorkspaceSize` | `ROIAlignRotated` | `input, rois, spatial_scale, pooled_height, pooled_width, sampling_ratio → out` | output `[K,C,PH,PW]` |
 | `aclnnROIAlignRotatedGrad` / `aclnnROIAlignRotatedGradGetWorkspaceSize` | `ROIAlignRotatedGrad` | `grad_output, rois, spatial_scale, pooled_height, pooled_width, sampling_ratio, N, C, H, W → grad_input` | output `[N,C,H,W]` |
+| `aclnnTraceZeroCrossingRate` / `aclnnTraceZeroCrossingRateGetWorkspaceSize` | `TraceZeroCrossingRate` | `x → rate` | `float32` / `ND` |
 | `aclnnSwapAlign2Nat` / `aclnnSwapAlign2NatGetWorkspaceSize` | `SwapAlign2Nat` | `x, lambda_val, pad_val → y` | output `[N,V'U',H',W']` |
 | `aclnnSwapAlign2NatGrad` / `aclnnSwapAlign2NatGradGetWorkspaceSize` | `SwapAlign2NatGrad` | `grad_output, lambda_val, N, C, H, W → grad_input` | output `[N,C,H,W]` |
 
@@ -1059,6 +1091,8 @@ Custom environment variables all use the `OIL_GAS_OPS_` prefix.
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_TRACE_AGC_RMS` | `0` / `1` | `0` | `trace_agc_rms` requires the Ascend C path |
 | `OIL_GAS_OPS_ROI_ALIGN_ROTATED_IMPL` | `torch` / `ascendc` / `auto` | `auto` | implementation selection for `roi_align_rotated` |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_ROI_ALIGN_ROTATED` | `0` / `1` | `0` | disallow fallback to PyTorch when set to `1` |
+| `OIL_GAS_OPS_TRACE_ZERO_CROSSING_RATE_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `trace_zero_crossing_rate` |
+| `OIL_GAS_OPS_REQUIRE_ASCENDC_TRACE_ZERO_CROSSING_RATE` | `0` / `1` | `0` | `trace_zero_crossing_rate` requires the Ascend C path |
 | `OIL_GAS_OPS_SWAP_ALIGN2NAT_IMPL` | `torch` / `ascendc` / `auto` | `auto` | implementation selection for `swap_align2nat` |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_SWAP_ALIGN2NAT` | `0` / `1` | `0` | disallow fallback to PyTorch when set to `1` |
 | `OIL_GAS_OPS_RECIP_BLOCK` | positive integer (power of two) | `2048` | tile size of `complex_reciprocal` (rounded down to a power of two, clamped to `[16, 2048]`); an explicit `block_size` argument takes precedence |
