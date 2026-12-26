@@ -41,6 +41,11 @@
       "run": "tests/st/aclnnFusedBiasSoftmax/run.sh"
     },
     {
+      "op": "phase_unwrap_1d",
+      "name": "aclnnPhaseUnwrap1d",
+      "run": "tests/st/aclnnPhaseUnwrap1d/run.sh"
+    },
+    {
       "op": "fused_softmax_grad",
       "name": "aclnnFusedSoftmaxGrad",
       "run": "tests/st/aclnnFusedSoftmaxGrad/run.sh"
@@ -108,6 +113,10 @@
     {
       "op": "conv3d_custom",
       "script": "tests/composite/conv3d_custom/bench_conv3d_custom_perf.py"
+    },
+    {
+      "op": "phase_unwrap_1d",
+      "script": "tests/ascendc/phase_unwrap_1d/test_phase_unwrap_1d.py"
     },
     {
       "op": "complex_addcmul",
@@ -182,6 +191,10 @@
     {
       "op": "fused_bias_softmax",
       "run": "examples/aclnn/fused_bias_softmax/run.sh"
+    },
+    {
+      "op": "phase_unwrap_1d",
+      "run": "examples/aclnn/phase_unwrap_1d/run.sh"
     },
     {
       "op": "fused_softmax_grad",

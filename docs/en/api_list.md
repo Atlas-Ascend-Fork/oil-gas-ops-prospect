@@ -13,6 +13,7 @@ oil_gas_ops_prospect
 ├── local_peak_mask1d     # local_peak_mask1d, torch_local_peak_mask1d
 ├── fused_bias_softmax    # fused_bias_softmax, fused_softmax_grad, attention_core, torch_*
 ├── conv3d_gelu           # conv3d_gelu
+├── phase_unwrap_1d       # phase_unwrap_1d, torch_phase_unwrap_1d
 ├── custom_gru_v2         # custom_gru_v2, CustomGRU
 ├── roi_align_rotated     # roi_align_rotated, ROIAlignRotated, torch_roi_align_rotated
 ├── seismic_time_power_gain # seismic_time_power_gain, torch_seismic_time_power_gain
@@ -371,6 +372,36 @@ The module also exports the nn.Module `CustomGRU(input_size, hidden_size, bidire
 **Hidden size envelope note (UB budget after the D2 numeric fix, v4 approved item)**: the kernel keeps `(batchPerBlock + 8) * Ha` floats of resident vectorized buffers per block (`Ha` = hidden rounded up to 8; 8 = gates r/z/n (3) + r/z/t1/t2 (4) + the Div constant buffer (1) introduced by the numeric accuracy fix), and the Host enforces a 176KiB (45056 float slots) budget. With a single batchPerBlock the **UB budget permits Ha=5000** (`(1+8)*5000*4 = 45000 B ≤ 176KiB`), and `Ha=5008` and above are rejected by tiling; the per-core batch cap is `floor(45056 / Ha) − 8` (further constrained by the actual batch and core count). Device verification has been performed up to H=1500 (bidirectional memcheck) and H=5000 (forward smoke; memcheck timed out only due to instrumentation overhead). The larger envelope based on 7 fixed vectors (e.g. H=5100) is no longer supported after the numeric accuracy fix.
 
 **Bidirectional (`bidirectional=True`) semantics notice**: the module holds a single `[3H, F_in]` weight; in bidirectional mode the kernel host contract requires the wrapper to replicate this single set of weights ("tied-direction" reuse — both directions share the same parameters and only differ in time-axis traversal order). This differs from PyTorch `nn.GRU(bidirectional=True)`, which keeps independent per-direction parameters `[3H, F_in] ×2`. For the standard bidirectional parameter semantics call `custom_gru_v2` directly with `weight_ih/weight_hh` shaped `[2, 3H, F_in]` (or flat `[6H, F_in]`, first half = forward, second half = reverse). Also note: with `bidirectional=True` every `forward` copies the weights/biases once before entering the kernel (a temporary of about `6H×(F_in+H)+12H` floats); for hot paths and large models prefer the functional entry with pre-flattened persisted weights.
+
+---
+
+## `oil_gas_ops_prospect.phase_unwrap_1d`
+
+### `phase_unwrap_1d`
+
+`phase_unwrap_1d(phase: torch.Tensor) -> torch.Tensor`
+
+`phase` (`float32 [B, T]`) → `unwrapped` (`float32 [B, T]`)
+
+Keep the first phase of each trace and accumulate whole-period corrections along its time axis.
+
+Supply a contiguous ND tensor with positive dimensions and finite values. Require T ≤ 1048576 and phases of magnitude at most 1e4 radians. The wrap function maps differences to [−π, π] and keeps the original sign at half-period ties.
+
+`OIL_GAS_OPS_PHASE_UNWRAP_1D_IMPL` defaults to `torch`. Set it to `ascendc` or `auto` to use the Ascend C extension on NPU inputs. Set `OIL_GAS_OPS_REQUIRE_ASCENDC_PHASE_UNWRAP_1D=1` to disallow fallback to PyTorch. The public API uses `autograd.Function.apply`. Backward passes the gradient through where the winding count is locally constant. At a jump the derivative is undefined. The backward pass follows the PyTorch reference branch for half-period ties. [On-device results · Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/phase_unwrap_1d_precision_perf.md)
+
+```python
+import os
+import torch
+import torch_npu
+from oil_gas_ops_prospect.phase_unwrap_1d import phase_unwrap_1d
+
+os.environ["OIL_GAS_OPS_PHASE_UNWRAP_1D_IMPL"] = "ascendc"
+phase = torch.tensor([[3., -3., -2.8]]).to("npu:0")
+unwrapped = phase_unwrap_1d(phase)
+print(unwrapped.cpu())
+```
+
+[Build and test](../../tests/ascendc/phase_unwrap_1d/README.md) · [ACLNN](../../examples/aclnn/phase_unwrap_1d/)
 
 ---
 
@@ -881,6 +912,7 @@ Once the OPP `.run` package is installed, the CANN side uses the standard two-ph
 | `aclnnLocalPeakMask1d` / `aclnnLocalPeakMask1dGetWorkspaceSize` | `LocalPeakMask1d` | `x → mask` | `float32 → bool` / `ND` |
 | `aclnnComplex64Mul` / `aclnnComplex64MulGetWorkspaceSize` | `Complex64Mul` | `u, v → w` | all `complex64` / `ND`, identical shapes |
 | `aclnnComplex64MulGrad` / `aclnnComplex64MulGradGetWorkspaceSize` | `Complex64MulGrad` | `gw, u, v → gu, gv` | all `complex64` / `ND`, identical shapes; `gu` and `gv` are independent outputs |
+| `aclnnPhaseUnwrap1d` / `aclnnPhaseUnwrap1dGetWorkspaceSize` | `PhaseUnwrap1d` | `phase → unwrapped` | `float32` / `ND` |
 | `aclnnFusedBiasSoftmax` / `aclnnFusedBiasSoftmaxGetWorkspaceSize` | `FusedBiasSoftmax` | `x, bias1, bias2 → y` | `bias1`/`bias2` may be `nullptr`; `y` may alias `x` |
 | `aclnnFusedSoftmaxGrad` / `aclnnFusedSoftmaxGradGetWorkspaceSize` | `FusedSoftmaxGrad` | `probs, gradOutput, values → out` | `out` may alias `probs` |
 | `aclnnSeismicTimePowerGain` / `aclnnSeismicTimePowerGainGetWorkspaceSize` | `SeismicTimePowerGain` | `x, t0_bits, dt_bits, p_bits → y` | `float32` / `ND` The binding preserves the double bit pattern of each scalar in an int64. |
@@ -915,6 +947,8 @@ Custom environment variables all use the `OIL_GAS_OPS_` prefix.
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_LOCAL_PEAK_MASK1D` | `0` / `1` | `0` | `local_peak_mask1d` requires the Ascend C path |
 | `OIL_GAS_OPS_COMPLEX64_MUL_IMPL` | `torch` / `ascendc` / `auto` | `torch` | implementation selection for `complex64_mul` |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_COMPLEX64_MUL` | `0` / `1` | `0` | set to `1` to forbid the PyTorch fallback and raise on an AscendC failure |
+| `OIL_GAS_OPS_PHASE_UNWRAP_1D_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `phase_unwrap_1d` |
+| `OIL_GAS_OPS_REQUIRE_ASCENDC_PHASE_UNWRAP_1D` | `0` / `1` | `0` | `phase_unwrap_1d` requires the Ascend C path |
 | `OIL_GAS_OPS_FUSED_BIAS_SOFTMAX_IMPL` | `torch` / `ascendc` / `auto` | `torch` | implementation selection for `fused_bias_softmax` / `fused_bias_softmax_` / `fused_softmax_grad` / `fused_softmax_grad_` / `attention_core` |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_FUSED_BIAS_SOFTMAX` | `0` / `1` | `0` | set to `1` to forbid the PyTorch fallback and raise on an AscendC failure |
 | `OIL_GAS_OPS_SEISMIC_TIME_POWER_GAIN_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `seismic_time_power_gain` |

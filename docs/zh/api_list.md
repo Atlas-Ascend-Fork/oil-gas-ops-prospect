@@ -13,6 +13,7 @@ oil_gas_ops_prospect
 ├── local_peak_mask1d     # local_peak_mask1d, torch_local_peak_mask1d
 ├── fused_bias_softmax    # fused_bias_softmax, fused_softmax_grad, attention_core, torch_*
 ├── conv3d_gelu           # conv3d_gelu
+├── phase_unwrap_1d       # phase_unwrap_1d, torch_phase_unwrap_1d
 ├── custom_gru_v2         # custom_gru_v2, CustomGRU
 ├── roi_align_rotated     # roi_align_rotated, ROIAlignRotated, torch_roi_align_rotated
 ├── seismic_time_power_gain # seismic_time_power_gain, torch_seismic_time_power_gain
@@ -371,6 +372,36 @@ def custom_gru_v2(
 **hidden size 包络说明（D2 数值修复后的 UB 预算，v4 批准项）**：kernel 每 block 的常驻矢量化缓冲为 `(batchPerBlock + 8) * Ha` float（Ha = hidden 向上取 8 对齐；8 = gates r/z/n 3 段 + r/z/t1/t2 4 段 + Div 常量段 1，Div 常量段为数值精度修复新增），Host 以 176KiB（= 45056 个 float 槽）预算判定。单个 batchPerBlock 时，**UB 预算允许至 Ha=5000**（`(1+8)*5000*4 = 45000 B ≤ 176KiB`），`Ha=5008` 及以上被 tiling 拒绝；每核 batch 上限按 `floor(45056 / Ha) - 8` 计算（再受实际 batch 与核数约束）。真机已执行验证至 H=1500（memcheck 双向）与 H=5000（正向冒烟，插桩慢速下 memcheck 超时仅属工具开销）；此前基于 7 固定矢量的更大包络（如 H=5100）在数值精度修复后不再支持。
 
 **双向（`bidirectional=True`）语义注意**：该模块只持有一份 `[3H, F_in]` 权重，双向时按 kernel host 契约把这份权重"同权重复用"（前向/反向两个方向使用同一组参数，方向差异仅体现在时间轴遍历顺序），这与 PyTorch `nn.GRU(bidirectional=True)` 的"两个方向各持独立参数 `[3H, F_in]` ×2"不同。需要标准双向独立参数语义时，请改用函数接口 `custom_gru_v2` 并显式传 `weight_ih/weight_hh` 为 `[2, 3H, F_in]`（或扁平 `[6H, F_in]`，前半 = 前向方向、后半 = 反向方向）。另请知悉：模块 `bidirectional=True` 时每次 `forward` 都会在进入 kernel 前对权重/偏置做一次复制（临时副本约 `6H×(F_in+H)+12H` 个 float），高频/大模型场景请优先直接使用函数接口并自行持久化扁平权重。
+
+---
+
+## `oil_gas_ops_prospect.phase_unwrap_1d`
+
+### `phase_unwrap_1d`
+
+`phase_unwrap_1d(phase: torch.Tensor) -> torch.Tensor`
+
+`phase` (`float32 [B, T]`) → `unwrapped` (`float32 [B, T]`)
+
+每道保留首个相位值，后续采样按 `2π` 的整数倍修正。相邻差值接近 `±π` 时，除相位值误差外还要核对修正周期数，避免将整周期偏差误判为通过。
+
+输入为连续 ND 张量，各维均为正，元素须有限。`T ≤ 1048576`，相位以弧度计，绝对值不超过 1e4。`wrap` 将差值归约到 `[-π, π]`，半周期平局时保留原差值的符号。
+
+`OIL_GAS_OPS_PHASE_UNWRAP_1D_IMPL` 默认为 `torch`。设为 `ascendc` 或 `auto` 后，NPU 张量使用 Ascend C 扩展。再设 `OIL_GAS_OPS_REQUIRE_ASCENDC_PHASE_UNWRAP_1D=1` 会拒绝回退到 PyTorch。公开接口通过 `autograd.Function.apply` 调用。跨周期次数不变时，输入梯度等于上游梯度。跳变点处没有数学导数，反向采用 PyTorch 参考实现对半周期平局的分支约定。 [上板结果 · Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/phase_unwrap_1d_precision_perf.md)
+
+```python
+import os
+import torch
+import torch_npu
+from oil_gas_ops_prospect.phase_unwrap_1d import phase_unwrap_1d
+
+os.environ["OIL_GAS_OPS_PHASE_UNWRAP_1D_IMPL"] = "ascendc"
+phase = torch.tensor([[3., -3., -2.8]]).to("npu:0")
+unwrapped = phase_unwrap_1d(phase)
+print(unwrapped.cpu())
+```
+
+[编译和验证](../../tests/ascendc/phase_unwrap_1d/README.md) · [ACLNN](../../examples/aclnn/phase_unwrap_1d/)
 
 ---
 
@@ -881,6 +912,7 @@ TensorMask `SwapAlign2Nat`。`x [N,C,H,W]` 且 `C` 为完全平方数；返回
 | `aclnnLocalPeakMask1d` / `aclnnLocalPeakMask1dGetWorkspaceSize` | `LocalPeakMask1d` | `x → mask` | `float32 → bool` / `ND` |
 | `aclnnComplex64Mul` / `aclnnComplex64MulGetWorkspaceSize` | `Complex64Mul` | `u, v → w` | 全部 `complex64` / `ND`，同 shape |
 | `aclnnComplex64MulGrad` / `aclnnComplex64MulGradGetWorkspaceSize` | `Complex64MulGrad` | `gw, u, v → gu, gv` | 全部 `complex64` / `ND`，同 shape；`gu`、`gv` 为两个独立输出 |
+| `aclnnPhaseUnwrap1d` / `aclnnPhaseUnwrap1dGetWorkspaceSize` | `PhaseUnwrap1d` | `phase → unwrapped` | `float32` / `ND` |
 | `aclnnFusedBiasSoftmax` / `aclnnFusedBiasSoftmaxGetWorkspaceSize` | `FusedBiasSoftmax` | `x, bias1, bias2 → y` | `bias1`/`bias2` 可为 `nullptr`；`y` 可与 `x` 别名 |
 | `aclnnFusedSoftmaxGrad` / `aclnnFusedSoftmaxGradGetWorkspaceSize` | `FusedSoftmaxGrad` | `probs, gradOutput, values → out` | `out` 可与 `probs` 别名 |
 | `aclnnSeismicTimePowerGain` / `aclnnSeismicTimePowerGainGetWorkspaceSize` | `SeismicTimePowerGain` | `x, t0_bits, dt_bits, p_bits → y` | `float32` / `ND` 绑定将浮点属性的 double 位模式原样传入 int64。 |
@@ -915,6 +947,8 @@ Triton 算子没有 aclnn 入口。
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_LOCAL_PEAK_MASK1D` | `0` / `1` | `0` | `local_peak_mask1d` 强制使用 Ascend C |
 | `OIL_GAS_OPS_COMPLEX64_MUL_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `complex64_mul` 的实现选择 |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_COMPLEX64_MUL` | `0` / `1` | `0` | 置 `1` 时禁止回退到 PyTorch，AscendC 调用失败直接抛异常 |
+| `OIL_GAS_OPS_PHASE_UNWRAP_1D_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `phase_unwrap_1d` |
+| `OIL_GAS_OPS_REQUIRE_ASCENDC_PHASE_UNWRAP_1D` | `0` / `1` | `0` | `phase_unwrap_1d` 强制使用 Ascend C |
 | `OIL_GAS_OPS_FUSED_BIAS_SOFTMAX_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `fused_bias_softmax` / `fused_bias_softmax_` / `fused_softmax_grad` / `fused_softmax_grad_` / `attention_core` 的实现选择 |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_FUSED_BIAS_SOFTMAX` | `0` / `1` | `0` | 置 `1` 时禁止回退到 PyTorch，AscendC 调用失败直接抛异常 |
 | `OIL_GAS_OPS_SEISMIC_TIME_POWER_GAIN_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `seismic_time_power_gain` |

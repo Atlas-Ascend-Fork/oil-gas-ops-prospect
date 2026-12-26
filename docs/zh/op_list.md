@@ -15,6 +15,7 @@
 | `LocalPeakMask1d` | AscendC | `aclnnLocalPeakMask1d` / `local_peak_mask1d` | [`ascendc/operators/local_peak_mask1d/`](../../ascendc/operators/local_peak_mask1d/) | 地震道局部峰值掩码 | `float32 → bool` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/local_peak_mask1d_precision_perf.md) |
 | `Complex64Mul` | AscendC | `aclnnComplex64Mul` / `complex64_mul` | [`ascendc/operators/complex64_mul/`](../../ascendc/operators/complex64_mul/) | 交错 `complex64` 逐点乘，替换 `u * v` | `complex64` / `ND` | Ascend 910B |
 | `Complex64MulGrad` | AscendC | `aclnnComplex64MulGrad`（反向由 `complex64_mul` 的 autograd 调用） | [`ascendc/operators/complex64_mul_grad/`](../../ascendc/operators/complex64_mul_grad/) | `Complex64Mul` 的反向 | `complex64` / `ND` | Ascend 910B |
+| `PhaseUnwrap1d` | AscendC | `aclnnPhaseUnwrap1d` / `phase_unwrap_1d` | [`ascendc/operators/phase_unwrap_1d/`](../../ascendc/operators/phase_unwrap_1d/) | 沿时间轴的一维相位解缠 | `float32` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/phase_unwrap_1d_precision_perf.md) |
 | `FusedBiasSoftmax` | AscendC | `aclnnFusedBiasSoftmax` / `fused_bias_softmax` / `fused_bias_softmax_` | [`ascendc/operators/fused_bias_softmax/`](../../ascendc/operators/fused_bias_softmax/) | `softmax(x + bias1 + bias2, -1)`；Python API 有独立输出和原地两种形式 | `fp32` / `fp16` / `bf16` / `ND` | Ascend 910B |
 | `FusedSoftmaxGrad` | AscendC | `aclnnFusedSoftmaxGrad` / `fused_softmax_grad` / `fused_softmax_grad_` | [`ascendc/operators/fused_softmax_grad/`](../../ascendc/operators/fused_softmax_grad/) | 注意力 softmax JVP；Python API 有独立输出和原地两种形式 | `fp32` / `fp16` / `bf16` / `ND` | Ascend 910B |
 | `SeismicTimePowerGain` | AscendC | `aclnnSeismicTimePowerGain` / `seismic_time_power_gain` | [`ascendc/operators/seismic_time_power_gain/`](../../ascendc/operators/seismic_time_power_gain/) | 地震道时间幂增益 | `float32` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/seismic_time_power_gain_precision_perf.md) |
@@ -219,6 +220,20 @@ g_u = g_w \cdot \overline{v},\qquad g_v = g_w \cdot \overline{u}
 - **AIV-only**。反向 UB 模型按 9 份队列 + 3 份平面 + 1 份合回槽计（`UB_SLOT_FACTOR=26`），单拍短于前向。`gu`、`gv` 是两个独立输出，各自按输入 shape 分配。
 - 切分算法在 `op_host/complex64_mul_grad_tiling_core.h`，与前向共用 `og_elementwise_tiling.h`，由 [`tests/ut/op_host/complex64_mul_grad/test_complex64_mul_grad_tiling.cpp`](../../tests/ut/op_host/complex64_mul_grad/test_complex64_mul_grad_tiling.cpp) 覆盖。
 - C++ / aclnn 可单独调用；Python 只通过 `complex64_mul(...).backward()` 触发。
+
+---
+
+### PhaseUnwrap1d
+
+[沿时间轴的一维相位解缠](../../docs/experiment/design/phase_unwrap_1d/phase_unwrap_1d算子设计文档.md)
+
+`phase` (`float32 [B, T]`) → `unwrapped` (`float32 [B, T]`)
+
+`y[0] = phase[0], y[i] = phase[i] + Σ(j=1…i) (wrap(Δ[j]) − Δ[j]), Δ[j] = phase[j] − phase[j−1]`
+
+每道保留首个相位值，后续采样按 `2π` 的整数倍修正。相邻差值接近 `±π` 时，除相位值误差外还要核对修正周期数，避免将整周期偏差误判为通过。
+
+输入为连续 ND 张量，各维均为正，元素须有限。`T ≤ 1048576`，相位以弧度计，绝对值不超过 1e4。`wrap` 将差值归约到 `[-π, π]`，半周期平局时保留原差值的符号。
 
 ---
 

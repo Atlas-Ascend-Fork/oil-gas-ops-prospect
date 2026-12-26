@@ -15,6 +15,7 @@ This repository provides AscendC/CANN OPP, Triton-Ascend and Composite-Torch (pu
 | `LocalPeakMask1d` | AscendC | `aclnnLocalPeakMask1d` / `local_peak_mask1d` | [`ascendc/operators/local_peak_mask1d/`](../../ascendc/operators/local_peak_mask1d/) | Strict local peak mask | `float32 → bool` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/local_peak_mask1d_precision_perf.md) |
 | `Complex64Mul` | AscendC | `aclnnComplex64Mul` / `complex64_mul` | [`ascendc/operators/complex64_mul/`](../../ascendc/operators/complex64_mul/) | interleaved `complex64` multiply, replaces `u * v` | `complex64` / `ND` | Ascend 910B |
 | `Complex64MulGrad` | AscendC | `aclnnComplex64MulGrad` (the backward is driven by the autograd of `complex64_mul`) | [`ascendc/operators/complex64_mul_grad/`](../../ascendc/operators/complex64_mul_grad/) | backward of `Complex64Mul` | `complex64` / `ND` | Ascend 910B |
+| `PhaseUnwrap1d` | AscendC | `aclnnPhaseUnwrap1d` / `phase_unwrap_1d` | [`ascendc/operators/phase_unwrap_1d/`](../../ascendc/operators/phase_unwrap_1d/) | Phase unwrapping along time | `float32` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/phase_unwrap_1d_precision_perf.md) |
 | `FusedBiasSoftmax` | AscendC | `aclnnFusedBiasSoftmax` / `fused_bias_softmax` / `fused_bias_softmax_` | [`ascendc/operators/fused_bias_softmax/`](../../ascendc/operators/fused_bias_softmax/) | `softmax(x + bias1 + bias2, -1)`; Python APIs provide out-of-place and in-place forms | `fp32` / `fp16` / `bf16` / `ND` | Ascend 910B |
 | `FusedSoftmaxGrad` | AscendC | `aclnnFusedSoftmaxGrad` / `fused_softmax_grad` / `fused_softmax_grad_` | [`ascendc/operators/fused_softmax_grad/`](../../ascendc/operators/fused_softmax_grad/) | attention softmax JVP; Python APIs provide out-of-place and in-place forms | `fp32` / `fp16` / `bf16` / `ND` | Ascend 910B |
 | `SeismicTimePowerGain` | AscendC | `aclnnSeismicTimePowerGain` / `seismic_time_power_gain` | [`ascendc/operators/seismic_time_power_gain/`](../../ascendc/operators/seismic_time_power_gain/) | Seismic time-power gain | `float32` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/seismic_time_power_gain_precision_perf.md) |
@@ -219,6 +220,20 @@ g_u = g_w \cdot \overline{v},\qquad g_v = g_w \cdot \overline{u}
 - **AIV-only**. The backward UB model counts 9 queues + 3 planar buffers + 1 pack-back slot (`UB_SLOT_FACTOR=26`), so one tile is shorter than the forward. `gu` and `gv` are two independent outputs, each allocated with the input shape.
 - The tiling algorithm lives in `op_host/complex64_mul_grad_tiling_core.h`, shares `og_elementwise_tiling.h` with the forward, and is covered by [`tests/ut/op_host/complex64_mul_grad/test_complex64_mul_grad_tiling.cpp`](../../tests/ut/op_host/complex64_mul_grad/test_complex64_mul_grad_tiling.cpp).
 - C++ / aclnn can call it directly; from Python it is only triggered through `complex64_mul(...).backward()`.
+
+---
+
+### PhaseUnwrap1d
+
+Phase unwrapping along time
+
+`phase` (`float32 [B, T]`) → `unwrapped` (`float32 [B, T]`)
+
+`y[0] = phase[0], y[i] = phase[i] + Σ(j=1…i) (wrap(Δ[j]) − Δ[j]), Δ[j] = phase[j] − phase[j−1]`
+
+Keep the first phase of each trace and accumulate whole-period corrections along its time axis.
+
+Supply a contiguous ND tensor with positive dimensions and finite values. Require T ≤ 1048576 and phases of magnitude at most 1e4 radians. The wrap function maps differences to [−π, π] and keeps the original sign at half-period ties.
 
 ---
 
