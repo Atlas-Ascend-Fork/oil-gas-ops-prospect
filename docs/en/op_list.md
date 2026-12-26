@@ -23,6 +23,7 @@ This repository provides AscendC/CANN OPP, Triton-Ascend and Composite-Torch (pu
 | `SeismicTimePowerGain` | AscendC | `aclnnSeismicTimePowerGain` / `seismic_time_power_gain` | [`ascendc/operators/seismic_time_power_gain/`](../../ascendc/operators/seismic_time_power_gain/) | Seismic time-power gain | `float32` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/seismic_time_power_gain_precision_perf.md) |
 | `Conv3DGelu` | AscendC | `aclnnConv3dGeluCustom` / `conv3d_gelu` | [`ascendc/operators/conv3d_gelu/`](../../ascendc/operators/conv3d_gelu/) | `gelu_tanh(conv3d(x, weight, bias))` | `float32` / `NCDHW` | Ascend 910B |
 | `Conv3DGeluGrad` | AscendC | `aclnnConv3dGeluGrad` (called by `conv3d_gelu` autograd) | [`ascendc/operators/conv3d_gelu_grad/`](../../ascendc/operators/conv3d_gelu_grad/) | recompute conv3d, then GELU backward, then conv3d backward | `float32` / `NCDHW` | Ascend 910B |
+| `TraceAgcRms` | AscendC | `aclnnTraceAgcRms` / `trace_agc_rms` | [`ascendc/operators/trace_agc_rms/`](../../ascendc/operators/trace_agc_rms/) | RMS automatic gain control | `float32` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/trace_agc_rms_precision_perf.md) |
 | `CustomGRUV2` | AscendC | `aclnnCustomGRUV2` / `custom_gru_v2` | [`ascendc/operators/custom_gru_v2/`](../../ascendc/operators/custom_gru_v2/) | single-layer fused GRU kernel (gate order [r; z; n] matches PyTorch nn.GRU, tanh uses the 2·sigmoid(2x)−1 stable form), unidirectional/bidirectional, backward handled by Python autograd | `float32` / `ND` | Ascend 910B |
 | `ROIAlignRotated` | AscendC | `aclnnROIAlignRotated` / `roi_align_rotated` | [`ascendc/operators/roi_align_rotated/`](../../ascendc/operators/roi_align_rotated/) | rotated ROIAlign: `input[N,C,H,W] + rois[K,6] -> out[K,C,PH,PW]` | `float32` / `ND` | Ascend 910B |
 | `ROIAlignRotatedGrad` | AscendC | `aclnnROIAlignRotatedGrad` (backward driven by `roi_align_rotated` autograd) | [`ascendc/operators/roi_align_rotated_grad/`](../../ascendc/operators/roi_align_rotated_grad/) | backward of `ROIAlignRotated` | `float32` / `ND` | Ascend 910B |
@@ -435,6 +436,20 @@ h_t &= (1 - z_t) \odot n_t + z_t \odot h_{t-1}
 - Performance quota shapes: `B=1, T=1000, H=24` (single long sequence) and `B=32, T=100, H=24` (batch), see `tests/ascendc/custom_gru_v2/performance/bench_forward.py` (`test_perf_fwd_001_single_long_seq` / `test_perf_fwd_002_batch`).
 - Test entry point: [`tests/ascendc/custom_gru_v2/`](../../tests/ascendc/custom_gru_v2/) (`run_test.sh` / `run_all_tests.sh`).
 - See the [performance analysis and optimization plan](../../tests/reports/custom_gru_v2_precision_perf.md#性能定位与后续优化计划) (in Chinese).
+
+---
+
+### TraceAgcRms
+
+RMS automatic gain control
+
+`x` (`float32 [B, T]`) → `y` (`float32 [B, T]`)
+
+`y[i] = x[i] / max(sqrt(mean(x[j]² for j in W(i))), epsilon)`
+
+Compute the RMS over a centered window clipped to the trace. Count only valid samples and apply the floor after the square root.
+
+Supply a contiguous ND tensor with positive dimensions and finite values. Input magnitudes must be at most 1e4. W(i) is centered at i and clipped to the row. Use an odd window in [1, 65535], even if it exceeds the row length, and epsilon in [1e-6, 1e4].
 
 ---
 

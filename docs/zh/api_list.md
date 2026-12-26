@@ -21,6 +21,7 @@ oil_gas_ops_prospect
 ├── seismic_time_power_gain # seismic_time_power_gain, torch_seismic_time_power_gain
 ├── swap_align2nat        # swap_align2nat, SwapAlign2Nat, torch_swap_align2nat
 ├── real_fft              # real_rfft, real_irfft, real_rfft2, real_irfft2, make_basis
+├── trace_agc_rms         # trace_agc_rms, torch_trace_agc_rms
 ├── complex_reciprocal   # complex_reciprocal（z 或 xr, xi 两种形式）
 ├── complex_exp          # complex_exp
 ├── interpolate           # interpolate, bilinear, trilinear
@@ -740,6 +741,36 @@ y3 = trilinear(x3, size=(160, 160, 160))
 
 ---
 
+## `oil_gas_ops_prospect.trace_agc_rms`
+
+### `trace_agc_rms`
+
+`trace_agc_rms(x: torch.Tensor, window: int, epsilon: float=1e-6) -> torch.Tensor`
+
+`x` (`float32 [B, T]`) → `y` (`float32 [B, T]`)
+
+对每个采样点计算居中窗口内的均方根，用它与 `epsilon` 的较大值作分母。窗口越界时按实际采样数求均值。例如长度为 7 的道使用长度 31 的窗口时，分母中的均值按 7 点计算。
+
+输入为连续 ND 张量，各维均为正，元素须有限。输入绝对值不超过 1e4。`W(i)` 为以 i 为中心、裁剪到行内的窗口。`window` 为 1 至 65535 的奇数，可大于行长。`epsilon` 在 `[1e-6, 1e4]` 内。
+
+`OIL_GAS_OPS_TRACE_AGC_RMS_IMPL` 默认为 `torch`。设为 `ascendc` 或 `auto` 后，NPU 张量使用 Ascend C 扩展。再设 `OIL_GAS_OPS_REQUIRE_ASCENDC_TRACE_AGC_RMS=1` 会拒绝回退到 PyTorch。公开接口通过 `autograd.Function.apply` 调用。反向用 PyTorch 表达式计算输入梯度。 [上板结果 · Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/trace_agc_rms_precision_perf.md)
+
+```python
+import os
+import torch
+import torch_npu
+from oil_gas_ops_prospect.trace_agc_rms import trace_agc_rms
+
+os.environ["OIL_GAS_OPS_TRACE_AGC_RMS_IMPL"] = "ascendc"
+x = torch.tensor([[0., 3., 4., 0.]]).to("npu:0")
+y = trace_agc_rms(x, window=3)
+print(y.cpu())
+```
+
+[编译和验证](../../tests/ascendc/trace_agc_rms/README.md) · [ACLNN](../../examples/aclnn/trace_agc_rms/)
+
+---
+
 ## `oil_gas_ops_prospect.spectral_mlp`
 
 ### `spectral_mlp`
@@ -982,6 +1013,7 @@ TensorMask `SwapAlign2Nat`。`x [N,C,H,W]` 且 `C` 为完全平方数；返回
 | `aclnnSeismicTimePowerGain` / `aclnnSeismicTimePowerGainGetWorkspaceSize` | `SeismicTimePowerGain` | `x, t0_bits, dt_bits, p_bits → y` | `float32` / `ND` 绑定将浮点属性的 double 位模式原样传入 int64。 |
 | `aclnnConv3dGeluCustom` / `aclnnConv3dGeluCustomGetWorkspaceSize` | `Conv3DGelu` | `x, weight, bias, stride, padding, dilation, groups → y` | 输入输出为 `float32` / `NCDHW`；`bias` 可为空 |
 | `aclnnConv3dGeluGrad` / `aclnnConv3dGeluGradGetWorkspaceSize` | `Conv3DGeluGrad` | `dy, x, weight, bias → dx, dW, db` | 先重算 conv3d，再 GELU 反向，再 conv3d 反向 |
+| `aclnnTraceAgcRms` / `aclnnTraceAgcRmsGetWorkspaceSize` | `TraceAgcRms` | `x, window, epsilon → y` | `float32` / `ND` |
 | `aclnnROIAlignRotated` / `aclnnROIAlignRotatedGetWorkspaceSize` | `ROIAlignRotated` | `input, rois, spatial_scale, pooled_height, pooled_width, sampling_ratio → out` | 输出 `[K,C,PH,PW]` |
 | `aclnnROIAlignRotatedGrad` / `aclnnROIAlignRotatedGradGetWorkspaceSize` | `ROIAlignRotatedGrad` | `grad_output, rois, spatial_scale, pooled_height, pooled_width, sampling_ratio, N, C, H, W → grad_input` | 输出 `[N,C,H,W]` |
 | `aclnnSwapAlign2Nat` / `aclnnSwapAlign2NatGetWorkspaceSize` | `SwapAlign2Nat` | `x, lambda_val, pad_val → y` | 输出 `[N,V'U',H',W']` |
@@ -1023,6 +1055,8 @@ Triton 算子没有 aclnn 入口。
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_SEISMIC_TIME_POWER_GAIN` | `0` / `1` | `0` | `seismic_time_power_gain` 强制使用 Ascend C |
 | `OIL_GAS_OPS_CONV3D_GELU_IMPL` | `torch` / `ascendc` / `auto` | `auto` | `conv3d_gelu` 的实现选择。`auto` 在 NPU 上走融合算子 |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_CONV3D_GELU` | `0` / `1` | `0` | 置 `1` 时禁止回退到 PyTorch |
+| `OIL_GAS_OPS_TRACE_AGC_RMS_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `trace_agc_rms` |
+| `OIL_GAS_OPS_REQUIRE_ASCENDC_TRACE_AGC_RMS` | `0` / `1` | `0` | `trace_agc_rms` 强制使用 Ascend C |
 | `OIL_GAS_OPS_ROI_ALIGN_ROTATED_IMPL` | `torch` / `ascendc` / `auto` | `auto` | `roi_align_rotated` 的实现选择 |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_ROI_ALIGN_ROTATED` | `0` / `1` | `0` | 置 `1` 时禁止回退到 PyTorch |
 | `OIL_GAS_OPS_SWAP_ALIGN2NAT_IMPL` | `torch` / `ascendc` / `auto` | `auto` | `swap_align2nat` 的实现选择 |

@@ -21,6 +21,7 @@ oil_gas_ops_prospect
 ├── seismic_time_power_gain # seismic_time_power_gain, torch_seismic_time_power_gain
 ├── swap_align2nat        # swap_align2nat, SwapAlign2Nat, torch_swap_align2nat
 ├── real_fft              # real_rfft, real_irfft, real_rfft2, real_irfft2, make_basis
+├── trace_agc_rms         # trace_agc_rms, torch_trace_agc_rms
 ├── complex_reciprocal    # complex_reciprocal (either z or xr, xi)
 ├── complex_exp           # complex_exp
 ├── interpolate           # interpolate, bilinear, trilinear
@@ -740,6 +741,36 @@ See [Environment Variables · Operator Behavior](#operator-behavior) for the pub
 
 ---
 
+## `oil_gas_ops_prospect.trace_agc_rms`
+
+### `trace_agc_rms`
+
+`trace_agc_rms(x: torch.Tensor, window: int, epsilon: float=1e-6) -> torch.Tensor`
+
+`x` (`float32 [B, T]`) → `y` (`float32 [B, T]`)
+
+Compute the RMS over a centered window clipped to the trace. Count only valid samples and apply the floor after the square root.
+
+Supply a contiguous ND tensor with positive dimensions and finite values. Input magnitudes must be at most 1e4. W(i) is centered at i and clipped to the row. Use an odd window in [1, 65535], even if it exceeds the row length, and epsilon in [1e-6, 1e4].
+
+`OIL_GAS_OPS_TRACE_AGC_RMS_IMPL` defaults to `torch`. Set it to `ascendc` or `auto` to use the Ascend C extension on NPU inputs. Set `OIL_GAS_OPS_REQUIRE_ASCENDC_TRACE_AGC_RMS=1` to disallow fallback to PyTorch. The public API uses `autograd.Function.apply`. Backward computes the input gradient using PyTorch operations. [On-device results · Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/trace_agc_rms_precision_perf.md)
+
+```python
+import os
+import torch
+import torch_npu
+from oil_gas_ops_prospect.trace_agc_rms import trace_agc_rms
+
+os.environ["OIL_GAS_OPS_TRACE_AGC_RMS_IMPL"] = "ascendc"
+x = torch.tensor([[0., 3., 4., 0.]]).to("npu:0")
+y = trace_agc_rms(x, window=3)
+print(y.cpu())
+```
+
+[Build and test](../../tests/ascendc/trace_agc_rms/README.md) · [ACLNN](../../examples/aclnn/trace_agc_rms/)
+
+---
+
 ## `oil_gas_ops_prospect.spectral_mlp`
 
 ### `spectral_mlp`
@@ -982,6 +1013,7 @@ Once the OPP `.run` package is installed, the CANN side uses the standard two-ph
 | `aclnnSeismicTimePowerGain` / `aclnnSeismicTimePowerGainGetWorkspaceSize` | `SeismicTimePowerGain` | `x, t0_bits, dt_bits, p_bits → y` | `float32` / `ND` The binding preserves the double bit pattern of each scalar in an int64. |
 | `aclnnConv3dGeluCustom` / `aclnnConv3dGeluCustomGetWorkspaceSize` | `Conv3DGelu` | `x, weight, bias, stride, padding, dilation, groups → y` | inputs and output are `float32` / `NCDHW`; `bias` may be empty |
 | `aclnnConv3dGeluGrad` / `aclnnConv3dGeluGradGetWorkspaceSize` | `Conv3DGeluGrad` | `dy, x, weight, bias → dx, dW, db` | recompute conv3d, then GELU backward, then conv3d backward |
+| `aclnnTraceAgcRms` / `aclnnTraceAgcRmsGetWorkspaceSize` | `TraceAgcRms` | `x, window, epsilon → y` | `float32` / `ND` |
 | `aclnnROIAlignRotated` / `aclnnROIAlignRotatedGetWorkspaceSize` | `ROIAlignRotated` | `input, rois, spatial_scale, pooled_height, pooled_width, sampling_ratio → out` | output `[K,C,PH,PW]` |
 | `aclnnROIAlignRotatedGrad` / `aclnnROIAlignRotatedGradGetWorkspaceSize` | `ROIAlignRotatedGrad` | `grad_output, rois, spatial_scale, pooled_height, pooled_width, sampling_ratio, N, C, H, W → grad_input` | output `[N,C,H,W]` |
 | `aclnnSwapAlign2Nat` / `aclnnSwapAlign2NatGetWorkspaceSize` | `SwapAlign2Nat` | `x, lambda_val, pad_val → y` | output `[N,V'U',H',W']` |
@@ -1023,6 +1055,8 @@ Custom environment variables all use the `OIL_GAS_OPS_` prefix.
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_SEISMIC_TIME_POWER_GAIN` | `0` / `1` | `0` | `seismic_time_power_gain` requires the Ascend C path |
 | `OIL_GAS_OPS_CONV3D_GELU_IMPL` | `torch` / `ascendc` / `auto` | `auto` | implementation selection for `conv3d_gelu`. `auto` uses the fused operator on NPU |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_CONV3D_GELU` | `0` / `1` | `0` | set to `1` to forbid the PyTorch fallback |
+| `OIL_GAS_OPS_TRACE_AGC_RMS_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `trace_agc_rms` |
+| `OIL_GAS_OPS_REQUIRE_ASCENDC_TRACE_AGC_RMS` | `0` / `1` | `0` | `trace_agc_rms` requires the Ascend C path |
 | `OIL_GAS_OPS_ROI_ALIGN_ROTATED_IMPL` | `torch` / `ascendc` / `auto` | `auto` | implementation selection for `roi_align_rotated` |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_ROI_ALIGN_ROTATED` | `0` / `1` | `0` | disallow fallback to PyTorch when set to `1` |
 | `OIL_GAS_OPS_SWAP_ALIGN2NAT_IMPL` | `torch` / `ascendc` / `auto` | `auto` | implementation selection for `swap_align2nat` |

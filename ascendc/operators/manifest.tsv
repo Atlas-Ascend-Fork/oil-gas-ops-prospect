@@ -16,6 +16,7 @@ conv3d_gelu_grad	Conv3DGeluGrad	conv3d_gelu_grad.cpp	a2
 seismic_time_power_gain	SeismicTimePowerGain	seismic_time_power_gain.cpp	a2,a3
 custom_gru_v2	CustomGRUV2	custom_gruv2.cpp	a2
 roi_align_rotated	ROIAlignRotated	roi_align_rotated.cpp	a2
+trace_agc_rms	TraceAgcRms	trace_agc_rms.cpp	a2,a3
 roi_align_rotated_grad	ROIAlignRotatedGrad	roi_align_rotated_grad.cpp	a2
 swap_align2nat	SwapAlign2Nat	swap_align2nat.cpp	a2
 swap_align2nat_grad	SwapAlign2NatGrad	swap_align2nat_grad.cpp	a2

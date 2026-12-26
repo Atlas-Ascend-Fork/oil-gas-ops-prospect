@@ -218,6 +218,7 @@ CANN 内部框架头（`op_host/tiling_base.h`、`op_host/tiling_templates_regis
 | `seismic_time_power_gain` | `SeismicTimePowerGain` | `aclnnSeismicTimePowerGain` | `oil_gas_ops_prospect.seismic_time_power_gain.seismic_time_power_gain` | [地震道时间幂增益](operators/seismic_time_power_gain/README.md)（[Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../tests/reports/seismic_time_power_gain_precision_perf.md)） |
 | `custom_gru_v2` | `CustomGRUV2` | `aclnnCustomGRUV2` | `oil_gas_ops_prospect.custom_gru_v2.custom_gru_v2` | 自研 GRU fused kernel，单向/双向 |
 | `roi_align_rotated` | `ROIAlignRotated` | `aclnnROIAlignRotated` | `oil_gas_ops_prospect.roi_align_rotated.roi_align_rotated` | 旋转 ROIAlign（AIV-only，64B slab） |
+| `trace_agc_rms` | `TraceAgcRms` | `aclnnTraceAgcRms` | `oil_gas_ops_prospect.trace_agc_rms.trace_agc_rms` | [地震道局部均方根自动增益控制](operators/trace_agc_rms/README.md)（[Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../tests/reports/trace_agc_rms_precision_perf.md)） |
 | `roi_align_rotated_grad` | `ROIAlignRotatedGrad` | `aclnnROIAlignRotatedGrad` | 由 `roi_align_rotated` 的 autograd 调用 | 上者的反向（AIV-only） |
 | `swap_align2nat` | `SwapAlign2Nat` | `aclnnSwapAlign2Nat` | `oil_gas_ops_prospect.swap_align2nat.swap_align2nat` | TensorMask SwapAlign2Nat（AIV-only，64B slab） |
 | `swap_align2nat_grad` | `SwapAlign2NatGrad` | `aclnnSwapAlign2NatGrad` | 由 `swap_align2nat` 的 autograd 调用 | 上者的反向（AIV-only） |
