@@ -65,12 +65,12 @@ Open the [CANN download center](https://www.hiascend.com/cann/download), copy th
 | SoC Model | `SOC_VERSION` | Verification Status |
 |-----------|---------------|---------------------|
 | Atlas A2 training/inference series | `910b` | ✅ Verified (all AscendC operators) |
-| Atlas A3 training/inference series | `910c` | ✅ Only the `ComplexMul` forward pass is verified |
+| Atlas A3 training/inference series | `910c` | See the [operator list](../op_list.md) for verified operators |
 | 950 series | — | `--soc=950` is not available yet |
 
 ### Accepted Build-Parameter Values
 
-Only `--soc=910b` (A2) and `--soc=910c` (A3) are supported. Explicit selection permits cross-compilation. Otherwise the build detects the local family, defaults to `910b` when no device is detected and rejects unknown devices. CANN compiles for the family without a SKU. Column four of `ascendc/operators/manifest.tsv` selects 13 A2 operators and only the `complex_mul` forward pass for A3.
+Only `--soc=910b` (A2) and `--soc=910c` (A3) are supported. Explicit selection permits cross-compilation. Otherwise the build detects the local family, defaults to `910b` when no device is detected and rejects unknown devices. CANN compiles for the family without a SKU. Column four of `ascendc/operators/manifest.tsv` uses `a2` for 910B, `a3` for 910C and `a2,a3` for both families.
 
 ## 5. Install Python Dependencies
 

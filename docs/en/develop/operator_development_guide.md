@@ -164,7 +164,7 @@ Host tiling/infershape code ported from the original CANN repositories often dep
 
 For more detail see [`ascendc/README.md`](../../../ascendc/README.md) (Chinese).
 
-Register new families in `SOC_TARGETS` in `ascendc/scripts/config.py`. To port an operator, update its OpDef `AICore().AddConfig(...)` and the fourth manifest column, then verify on the target device. The labels for `910b` and `910c` are `a2` and `a3` respectively. Only the `ComplexMul` forward pass ships on 910C.
+Register new families in `SOC_TARGETS` in `ascendc/scripts/config.py`. To port an operator, update its OpDef `AICore().AddConfig(...)` and the fourth manifest column, then verify on the target device. The labels for `910b` and `910c` are `a2` and `a3` respectively. Use `a2,a3` when the operator supports both families.
 
 ---
 

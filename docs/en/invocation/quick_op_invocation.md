@@ -279,7 +279,7 @@ Behavior:
 
 ## Calling the aclnn APIs Directly
 
-The 910C OPP provides only the `aclnnComplexMul` forward interface. The following list applies to the full 910B package.
+The following list applies to the full 910B package. See the [operator list](../op_list.md) for 910C support, which includes the forward pass of `ComplexMul`.
 
 With the OPP package installed, C++ code can call `aclnnComplexMul` / `aclnnComplexMulGrad` /
 `aclnnComplex64Mul` / `aclnnComplex64MulGrad` /

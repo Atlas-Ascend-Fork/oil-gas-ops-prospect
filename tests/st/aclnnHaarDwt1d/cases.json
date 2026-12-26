@@ -1,0 +1,25 @@
+{
+  "typed_reference": true,
+  "cases": [
+    {"name": "01_singleton", "id": 1, "shape": [1, 1]},
+    {"name": "02_two_points", "id": 2, "shape": [1, 2]},
+    {"name": "03_odd_length", "id": 3, "shape": [1, 7]},
+    {"name": "04_odd_length_variant", "id": 4, "shape": [1, 31]},
+    {"name": "05_constant", "id": 5, "shape": [1, 127]},
+    {"name": "06_impulse", "id": 6, "shape": [1, 257]},
+    {"name": "07_tail", "id": 7, "shape": [1, 1025]},
+    {"name": "08_large_signed_values", "id": 8, "shape": [1, 4097]},
+    {"name": "09_scale_dtype_mode_variant", "id": 9, "shape": [1, 17]},
+    {"name": "10_scale_dtype_mode_variant", "id": 10, "shape": [2, 63]},
+    {"name": "11_scale_dtype_mode_variant", "id": 11, "shape": [4, 255]},
+    {"name": "12_scale_dtype_mode_variant", "id": 12, "shape": [1, 4096]},
+    {"name": "13_scale_dtype_mode_variant", "id": 13, "shape": [2, 2049]},
+    {"name": "14_scale_dtype_mode_variant", "id": 14, "shape": [4, 8193]},
+    {"name": "15_scale_dtype_mode_variant", "id": 15, "shape": [1, 16385]},
+    {"name": "16_scale_dtype_mode_variant", "id": 16, "shape": [2, 32769]},
+    {"name": "17_scale_dtype_mode_variant", "id": 17, "shape": [4, 65537]},
+    {"name": "18_scale_dtype_mode_variant", "id": 18, "shape": [1, 131073]},
+    {"name": "19_scale_dtype_mode_variant", "id": 19, "shape": [2, 262145]},
+    {"name": "20_scale_dtype_mode_variant", "id": 20, "shape": [4, 262145]}
+  ]
+}

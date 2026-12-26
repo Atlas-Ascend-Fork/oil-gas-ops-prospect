@@ -279,7 +279,7 @@ y_same = conv3d(x, weight, padding="same")
 
 ## 与 aclnn 接口直连
 
-910C 的 OPP 仅提供 `aclnnComplexMul` 前向接口。以下列表适用于 910B 全量包。
+以下列表适用于 910B 全量包。910C 的接口范围见[算子列表](../op_list.md)，其中 `ComplexMul` 仅支持前向。
 
 安装 OPP 包后，C++ 侧可直接调用 `aclnnComplexMul` / `aclnnComplexMulGrad` /
 `aclnnComplex64Mul` / `aclnnComplex64MulGrad` /

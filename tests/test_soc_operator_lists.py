@@ -81,7 +81,7 @@ class SocOperatorListTests(unittest.TestCase):
 
     def test_family_only_cli(self):
         self.assertEqual(builder.parse_soc_list("910b,910C"), ["910b", "910c"])
-        self.assertEqual(operators_for_soc("910c"), ("complex_mul",))
+        self.assertEqual(config.resolve_soc("910C"), "910c")
         for name in ("Ascend910B1", "Ascend910_9382", "Ascend910_93", "950", "a2", "910b,910c"):
             with self.assertRaises(SystemExit):
                 config.resolve_soc(name)
@@ -227,12 +227,12 @@ class SocOperatorListTests(unittest.TestCase):
         with patch.dict(os.environ, OIL_GAS_OPS_SOC_VERSION="910b"):
             self.assertEqual(filter_unsupported_soc_ops(items, set()), items)
 
-    def test_a3_default_all_selects_complex_mul_only(self):
-        self.assertEqual(operators_for_soc("910c"), ("complex_mul",))
-        self.assertEqual(
-            select_ops_for_soc("910c", [], default_all=True),
-            ["complex_mul"],
-        )
+    def test_a3_default_all_matches_manifest(self):
+        expected = [entry.dir_name for entry in load_manifest() if "a3" in entry.families]
+        self.assertIn("complex_mul", expected)
+        self.assertNotIn("complex_mul_grad", expected)
+        self.assertEqual(operators_for_soc("910c"), tuple(expected))
+        self.assertEqual(select_ops_for_soc("910c", [], default_all=True), expected)
 
     def test_a3_rejects_operators_outside_its_list(self):
         with self.assertRaisesRegex(SystemExit, "fused_bias_softmax"):

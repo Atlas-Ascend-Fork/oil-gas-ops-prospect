@@ -91,7 +91,7 @@ bash build.sh clean
 bash build.sh list-ops
 ```
 
-`--ops` 支持空格分隔或逗号；当前 manifest 包含 13 个算子：`complex_mul`、`complex_mul_grad`、`complex64_mul`、`complex64_mul_grad`、`fused_bias_softmax`、`fused_softmax_grad`、`conv3d_gelu`、`conv3d_gelu_grad`、`custom_gru_v2`、`roi_align_rotated`、`roi_align_rotated_grad`、`swap_align2nat`、`swap_align2nat_grad`。
+`--ops` 支持用空格或逗号分隔多个目录名。完整清单见 [`operators/manifest.tsv`](operators/manifest.tsv)，也可在仓库根目录执行 `bash ascendc/build.sh list-ops` 查看各系列的交付清单。
 
 等价的 Python 入口：
 
@@ -199,11 +199,12 @@ CANN 内部框架头（`op_host/tiling_base.h`、`op_host/tiling_templates_regis
 
 ## 已集成算子
 
-`operators/manifest.tsv` 当前十一行：
+下表列出算子的目录、接口和用途。各算子支持的硬件见[算子列表](../docs/zh/op_list.md)。
 
 | 目录名 | OpType | aclnn 接口 | Python | 说明 |
 |--------|--------|-----------|--------|------|
 | `complex_mul` | `ComplexMul` | `aclnnComplexMul` | `oil_gas_ops_prospect.complex_mul.complex_mul` | 四路 float 复数逐点乘（AIV-only） |
+| `haar_dwt1d` | `HaarDwt1d` | `aclnnHaarDwt1d` | `oil_gas_ops_prospect.haar_dwt1d.haar_dwt1d` | [一维 Haar 小波分解](operators/haar_dwt1d/README.md)（[Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../tests/reports/haar_dwt1d_precision_perf.md)） |
 | `complex_mul_grad` | `ComplexMulGrad` | `aclnnComplexMulGrad` | 由 `complex_mul` 的 autograd 调用 | 上者的反向（AIV-only） |
 | `fused_bias_softmax` | `FusedBiasSoftmax` | `aclnnFusedBiasSoftmax` | `oil_gas_ops_prospect.fused_bias_softmax.fused_bias_softmax` | `softmax(x+bias1+bias2,-1)`；底层 aclnn 可原地写回传入扩展的连续 `x` |
 | `fused_softmax_grad` | `FusedSoftmaxGrad` | `aclnnFusedSoftmaxGrad` | `oil_gas_ops_prospect.fused_bias_softmax.fused_softmax_grad` | 注意力 softmax JVP；底层 aclnn 可原地覆写传入扩展的连续 `probs` |

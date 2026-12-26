@@ -9,7 +9,7 @@ This page gives the shortest path from environment setup to a running operator. 
 | Item | Requirement |
 |------|-------------|
 | CANN | 9.0.0 official release (Toolkit package + the Ops package for your SoC) |
-| SoC | Atlas A2 / 910B (`910b`); Atlas A3 currently `ComplexMul` only (`910c`) |
+| SoC | Atlas A2 / 910B (`910b`) and Atlas A3 / 910C (`910c`). See the [operator list](en/op_list.md) for device support. |
 | Python | >= 3.10 |
 | Python dependencies | `torch`, `torch-npu`, and **Triton-Ascend 3.2.1** (do not substitute the community `triton` from PyPI) |
 | NPU device | A 910B or 910C matching the build target |

@@ -2,13 +2,14 @@
 
 English | [简体中文](../zh/op_list.md)
 
-This repository currently delivers 13 AscendC/CANN OPP operators, 8 Triton-Ascend Python operators and 3 Composite-Torch (pure PyTorch) operators. Each operator is documented with its mathematical definition, inputs/outputs and constraints; for Python / aclnn signatures see the [API List](api_list.md).
+This repository provides AscendC/CANN OPP, Triton-Ascend and Composite-Torch (pure PyTorch) operators. Each operator is documented with its mathematical definition, inputs/outputs and constraints. For Python / aclnn signatures see the [API List](api_list.md).
 
 ## Overview
 
 | Name / OpType | Backend | aclnn / Python | Source | Function | dtype / format | Supported SoC |
 |---------------|---------|----------------|--------|----------|----------------|---------------|
 | `ComplexMul` | AscendC | `aclnnComplexMul` / `complex_mul` | [`ascendc/operators/complex_mul/`](../../ascendc/operators/complex_mul/) | complex element-wise multiply | `float32` / `ND` | Ascend 910B; Atlas A3 (`Ascend910_93`) |
+| `HaarDwt1d` | AscendC | `aclnnHaarDwt1d` / `haar_dwt1d` | [`ascendc/operators/haar_dwt1d/`](../../ascendc/operators/haar_dwt1d/) | Single-level Haar transform | `float32` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/haar_dwt1d_precision_perf.md) |
 | `ComplexMulGrad` | AscendC | `aclnnComplexMulGrad` (the backward is driven by the autograd of `complex_mul`) | [`ascendc/operators/complex_mul_grad/`](../../ascendc/operators/complex_mul_grad/) | backward of `ComplexMul` | `float32` / `ND` | Ascend 910B |
 | `Complex64Mul` | AscendC | `aclnnComplex64Mul` / `complex64_mul` | [`ascendc/operators/complex64_mul/`](../../ascendc/operators/complex64_mul/) | interleaved `complex64` multiply, replaces `u * v` | `complex64` / `ND` | Ascend 910B |
 | `Complex64MulGrad` | AscendC | `aclnnComplex64MulGrad` (the backward is driven by the autograd of `complex64_mul`) | [`ascendc/operators/complex64_mul_grad/`](../../ascendc/operators/complex64_mul_grad/) | backward of `Complex64Mul` | `complex64` / `ND` | Ascend 910B |
@@ -76,9 +77,23 @@ w_i &= u_r v_i + u_i v_r
 - The tiling algorithm lives in `op_host/complex_mul_tiling_core.h` and is covered by [`tests/ut/op_host/complex_mul/test_complex_mul_tiling.cpp`](../../tests/ut/op_host/complex_mul/test_complex_mul_tiling.cpp).
 - Python uses the PyTorch reference implementation by default; this operator is called only when the tensors are on the NPU and `OIL_GAS_OPS_COMPLEX_MUL_IMPL` is `ascendc` or `auto`.
 - Precision acceptance: relative error with a default threshold of `1e-5` (see [`tests/ascendc/complex_mul/`](../../tests/ascendc/complex_mul/)).
-- SoC: verified on Atlas A2 / 910B; Atlas A3 (`Ascend910_93` family) currently delivers only this operator.
+- SoC: forward pass verified on Atlas A2 / 910B and Atlas A3 (`Ascend910_93` family).
 
 The full 910B package includes `ComplexMulGrad`. The 910C package supports only the AscendC forward pass. Python falls back to PyTorch for gradients when the backward operator is missing. With the AscendC path selected and `OIL_GAS_OPS_REQUIRE_ASCENDC_COMPLEX_MUL=1`, backward raises an error.
+
+---
+
+### HaarDwt1d
+
+Single-level Haar transform
+
+`x` (`float32 [B, T]`) → `a` (`float32 [B, ceil(T/2)]`), `d` (`float32 [B, ceil(T/2)]`)
+
+`u = x[2i], v = x[min(2i+1, T−1)], a[i] = (u+v)/√2, d[i] = (u−v)/√2`
+
+Return approximation and detail coefficients in that order. Pair an odd final sample with itself, making the last detail zero.
+
+Supply a contiguous ND tensor with positive dimensions and finite values. Input magnitudes must be at most 1e6.
 
 ---
 

@@ -22,7 +22,7 @@ oil-gas-ops-prospect 是面向**油气勘探**（oil & gas exploration）领域�
 |-----------|----------|
 | [9.0.0 官方版本](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.0.0) | 2026/04/30 |
 
-本仓库需要安装 **Toolkit 包**、对应 SoC 的 **Ops 包**，以及与 CANN 配套的 **Triton-Ascend**（已验证 `triton-ascend==3.2.1`）。AscendC 算子在 **Atlas A2 / 910B** 上交付全部已注册算子；**Atlas A3** 当前仅交付 `ComplexMul`。完整的安装步骤、SoC 支持矩阵与环境变量配置见[环境部署](docs/zh/context/quick_install.md)。
+本仓库需要安装 **Toolkit 包**、对应 SoC 的 **Ops 包**，以及与 CANN 配套的 **Triton-Ascend**（已验证 `triton-ascend==3.2.1`）。**Atlas A2 / 910B** 和 **Atlas A3 / 910C** 按[清单](ascendc/operators/manifest.tsv)第四列的 `a2`、`a3` 标记分别构建 AscendC 算子。完整的安装步骤、SoC 支持矩阵与环境变量配置见[环境部署](docs/zh/context/quick_install.md)。
 
 ## ⬇️ 源码下载
 
@@ -93,7 +93,7 @@ bash build.sh --clean                               # 清理当前 CANN 和型�
 bash build.sh --ops=complex_mul,complex_mul_grad    # 只构建指定算子
 bash build.sh --install --skip-tests                # 安装后跳过 whl 冒烟测试
 bash build.sh --soc=910b -j16                # 指定 A2 SOC 与并行度
-bash build.sh --soc=910c --ops=complex_mul  # A3 当前仅构建 ComplexMul
+bash build.sh --soc=910c --ops=complex_mul  # 在 A3 上单独构建 ComplexMul
 ```
 
 完整的构建入口与参数说明见[编译参数说明](docs/zh/context/build.md)。
@@ -130,11 +130,11 @@ bash tests/run_whl_tests.sh                      # 用现有 OPP 缓存重建并
 
 ## 📖 接口支持清单
 
-当前交付 13 个 AscendC 算子、8 个 Triton-Ascend 算子和 3 个 Composite-Torch 算子：
+下表列出常用接口，完整列表和各算子支持的机型见[算子列表](docs/zh/op_list.md)。
 
 | 名称 / OpType | 后端 / 交付物 | 功能 | dtype / format |
 |---------------|---------------|------|----------------|
-| [`ComplexMul`](ascendc/operators/complex_mul/) | AscendC / OPP `.run`（AIV-only） | 复数逐点乘：`(ur, ui), (vr, vi) -> (wr, wi)` | `float32` / `ND`，全部张量同 shape。A2 全量；A3 当前仅此算子 |
+| [`ComplexMul`](ascendc/operators/complex_mul/) | AscendC / OPP `.run`（AIV-only） | 复数逐点乘：`(ur, ui), (vr, vi) -> (wr, wi)` | `float32` / `ND`，全部张量同 shape。A2 和 A3 均支持前向 |
 | [`ComplexMulGrad`](ascendc/operators/complex_mul_grad/) | AscendC / OPP `.run`（AIV-only） | `ComplexMul` 的反向 | `float32` / `ND`，全部张量同 shape |
 | [`Complex64Mul`](ascendc/operators/complex64_mul/) | AscendC / OPP `.run`（AIV-only） | 交错 `complex64` 逐点乘：`u * v -> w`，替换同设备复数 `a * b` | `complex64` / `ND`，全部张量同 shape |
 | [`Complex64MulGrad`](ascendc/operators/complex64_mul_grad/) | AscendC / OPP `.run`（AIV-only） | `Complex64Mul` 的反向 | `complex64` / `ND`，全部张量同 shape |

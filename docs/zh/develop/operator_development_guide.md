@@ -164,7 +164,7 @@ tests/ascendc/${op_name}/
 
 更多细节见 [`ascendc/README.md`](../../../ascendc/README.md)。
 
-在 `ascendc/scripts/config.py` 的 `SOC_TARGETS` 中登记新卡型。为算子增加卡型时，更新 OpDef 的 `AICore().AddConfig(...)` 和 manifest 第四列，并在目标卡上验收。当前 `910b` 对应 `a2`，`910c` 对应 `a3`，后者仅交付 `ComplexMul` 前向。
+在 `ascendc/scripts/config.py` 的 `SOC_TARGETS` 中登记新卡型。为算子增加卡型时，更新 OpDef 的 `AICore().AddConfig(...)` 和 manifest 第四列，并在目标卡上验收。当前 `910b` 对应 `a2`，`910c` 对应 `a3`。两个系列均支持时填 `a2,a3`。
 
 ---
 

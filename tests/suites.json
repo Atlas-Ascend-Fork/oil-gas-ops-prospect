@@ -11,6 +11,11 @@
       "run": "tests/st/aclnnComplexMulGrad/run.sh"
     },
     {
+      "op": "haar_dwt1d",
+      "name": "aclnnHaarDwt1d",
+      "run": "tests/st/aclnnHaarDwt1d/run.sh"
+    },
+    {
       "op": "complex64_mul",
       "name": "aclnnComplex64Mul",
       "run": "tests/st/aclnnComplex64Mul/run.sh"
@@ -64,6 +69,10 @@
     {
       "op": "complex64_mul",
       "script": "tests/ascendc/complex64_mul/test_complex64_mul_npu.py"
+    },
+    {
+      "op": "haar_dwt1d",
+      "script": "tests/ascendc/haar_dwt1d/test_haar_dwt1d.py"
     },
     {
       "op": "fused_bias_softmax",
@@ -122,6 +131,10 @@
     {
       "op": "complex_mul_grad",
       "run": "examples/aclnn/complex_mul_grad/run.sh"
+    },
+    {
+      "op": "haar_dwt1d",
+      "run": "examples/aclnn/haar_dwt1d/run.sh"
     },
     {
       "op": "complex64_mul",

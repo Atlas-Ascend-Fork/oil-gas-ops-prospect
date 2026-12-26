@@ -123,7 +123,7 @@ export LD_LIBRARY_PATH=${ASCEND_HOME_PATH}/opp/vendors/customize/op_api/lib:${AS
 | `--install` | optional | Build the `.run` and the whl, then install and run the smoke test. Cannot be used with `--pkg` or `-u`. |
 | (default, none of the above) | — | Build the `.run` and the whl into `output/` without installing. |
 | `--soc=<target>` | optional | One family per build, `910b` or `910c`. |
-| `--ops=${op_list}` | optional | AscendC operators to build, comma or space separated. Defaults to every operator on that SOC list. The fourth manifest column selects target families. A3 currently uses `complex_mul`. |
+| `--ops=${op_list}` | optional | AscendC operators to build, comma or space separated. Defaults to every operator on that SOC list. The fourth manifest column lists supported families (`a2`, `a3` or both). |
 | `-j${n}`, `--jobs <N>` | optional | Number of build threads, default is the CPU core count (for example `-j16`). |
 | `--clean` | optional | Clean only the selected SOC work and output directories before building, then continue with the selected entry. |
 | `--skip-tests` | optional | Only meaningful with `--install`: install but skip the whl smoke test. |

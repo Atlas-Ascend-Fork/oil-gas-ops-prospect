@@ -123,7 +123,7 @@ export LD_LIBRARY_PATH=${ASCEND_HOME_PATH}/opp/vendors/customize/op_api/lib:${AS
 | `--install` | 可选 | 编译 `.run` 与 whl，安装后跑冒烟。不可与 `--pkg`、`-u` 同时使用。 |
 | （默认，无上述开关） | — | 编译 `.run` 与 whl 到 `output/`，不安装。 |
 | `--soc=<target>` | 可选 | 每次构建一个系列，取值为 `910b` 或 `910c`。 |
-| `--ops=${op_list}` | 可选 | 指定待编译的 AscendC 算子，逗号或空格分隔，默认该 SOC 清单内的全部算子。按 manifest 第四列筛选，A3 当前为 `complex_mul`。 |
+| `--ops=${op_list}` | 可选 | 指定待编译的 AscendC 算子，逗号或空格分隔，默认该 SOC 清单内的全部算子。按 manifest 第四列中的 `a2` 或 `a3` 筛选。 |
 | `-j${n}`, `--jobs <N>` | 可选 | 编译线程数，默认 CPU 核数（如 `-j16`）。 |
 | `--clean` | 可选 | 构建前仅清理目标 SOC 的工作目录和产物，然后继续执行所选入口。 |
 | `--skip-tests` | 可选 | 仅配合 `--install`：安装但跳过 whl 冒烟测试。 |

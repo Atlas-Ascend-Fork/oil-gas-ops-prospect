@@ -7,6 +7,7 @@
 ```text
 oil_gas_ops_prospect
 ├── complex_mul           # complex_mul, torch_complex_mul, torch_complex_mul_grad
+├── haar_dwt1d            # haar_dwt1d, torch_haar_dwt1d
 ├── complex64_mul         # complex64_mul, torch_complex64_mul, torch_complex64_mul_grad
 ├── fused_bias_softmax    # fused_bias_softmax, fused_softmax_grad, attention_core, torch_*
 ├── conv3d_gelu           # conv3d_gelu
@@ -71,6 +72,36 @@ def torch_complex_mul_grad(
 ```
 
 公式与约束同[算子列表 · ComplexMul / ComplexMulGrad](op_list.md#complexmul)。二者都不走 NPU 自定义算子。
+
+---
+
+## `oil_gas_ops_prospect.haar_dwt1d`
+
+### `haar_dwt1d`
+
+`haar_dwt1d(x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]`
+
+`x` (`float32 [B, T]`) → `a` (`float32 [B, ceil(T/2)]`), `d` (`float32 [B, ceil(T/2)]`)
+
+每对样本的和、差分别除以 `√2`，差值按前点减后点计算。两组输出均为 `[B, ceil(T/2)]`。若道长为奇数，末点与自身配对，最后一个细节系数为零。
+
+输入为连续 ND 张量，各维均为正，元素须有限。输入绝对值不超过 1e6。
+
+`OIL_GAS_OPS_HAAR_DWT1D_IMPL` 默认为 `torch`。设为 `ascendc` 或 `auto` 后，NPU 张量使用 Ascend C 扩展。再设 `OIL_GAS_OPS_REQUIRE_ASCENDC_HAAR_DWT1D=1` 会拒绝回退到 PyTorch。公开接口通过 `autograd.Function.apply` 调用。反向用 PyTorch 表达式计算输入梯度。 [上板结果 · Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/haar_dwt1d_precision_perf.md)
+
+```python
+import os
+import torch
+import torch_npu
+from oil_gas_ops_prospect.haar_dwt1d import haar_dwt1d
+
+os.environ["OIL_GAS_OPS_HAAR_DWT1D_IMPL"] = "ascendc"
+x = torch.tensor([[1., 3., 5.]]).to("npu:0")
+a, d = haar_dwt1d(x)
+print(a.cpu(), d.cpu())
+```
+
+[编译和验证](../../tests/ascendc/haar_dwt1d/README.md) · [ACLNN](../../examples/aclnn/haar_dwt1d/)
 
 ---
 
@@ -751,6 +782,7 @@ TensorMask `SwapAlign2Nat`。`x [N,C,H,W]` 且 `C` 为完全平方数；返回
 | 接口 | OpType | 张量（顺序） | 说明 |
 |------|--------|--------------|------|
 | `aclnnComplexMul` / `aclnnComplexMulGetWorkspaceSize` | `ComplexMul` | `ur, ui, vr, vi → wr, wi` | 全部 `float32` / `ND`，同 shape |
+| `aclnnHaarDwt1d` / `aclnnHaarDwt1dGetWorkspaceSize` | `HaarDwt1d` | `x → a, d` | `float32` / `ND` |
 | `aclnnComplexMulGrad` / `aclnnComplexMulGradGetWorkspaceSize` | `ComplexMulGrad` | `gwr, gwi, ur, ui, vr, vi → gur, gui, gvr, gvi` | 全部 `float32` / `ND`，同 shape （仅 910B）|
 | `aclnnComplex64Mul` / `aclnnComplex64MulGetWorkspaceSize` | `Complex64Mul` | `u, v → w` | 全部 `complex64` / `ND`，同 shape |
 | `aclnnComplex64MulGrad` / `aclnnComplex64MulGradGetWorkspaceSize` | `Complex64MulGrad` | `gw, u, v → gu, gv` | 全部 `complex64` / `ND`，同 shape；`gu`、`gv` 为两个独立输出 |
@@ -778,6 +810,8 @@ Triton 算子没有 aclnn 入口。
 | 环境变量 | 取值 | 默认 | 说明 |
 |----------|------|------|------|
 | `OIL_GAS_OPS_COMPLEX_MUL_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `complex_mul` 的实现选择 |
+| `OIL_GAS_OPS_HAAR_DWT1D_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `haar_dwt1d` |
+| `OIL_GAS_OPS_REQUIRE_ASCENDC_HAAR_DWT1D` | `0` / `1` | `0` | `haar_dwt1d` 强制使用 Ascend C |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_COMPLEX_MUL` | `0` / `1` | `0` | 置 `1` 时禁止回退到 PyTorch，AscendC 调用失败直接抛异常 |
 | `OIL_GAS_OPS_COMPLEX64_MUL_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `complex64_mul` 的实现选择 |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_COMPLEX64_MUL` | `0` / `1` | `0` | 置 `1` 时禁止回退到 PyTorch，AscendC 调用失败直接抛异常 |

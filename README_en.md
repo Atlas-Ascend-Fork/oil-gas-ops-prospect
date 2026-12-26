@@ -22,7 +22,7 @@ The following CANN version has been verified for this repository:
 |--------------|--------------|
 | [9.0.0 official release](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.0.0) | 2026/04/30 |
 
-This repository requires the **Toolkit package**, the **Ops package** for your SoC, and the **Triton-Ascend** build matching your CANN version (`triton-ascend==3.2.1` is verified). AscendC operators ship as the full registered set on **Atlas A2 / 910B**; **Atlas A3** currently delivers only `ComplexMul`. See [Environment Setup](docs/en/context/quick_install.md) for the complete installation steps, SoC support matrix, and environment variable configuration.
+This repository requires the **Toolkit package**, the **Ops package** for your SoC, and the **Triton-Ascend** build matching your CANN version (`triton-ascend==3.2.1` is verified). AscendC builds for **Atlas A2 / 910B** and **Atlas A3 / 910C** select operators tagged `a2` and `a3`, respectively, in the fourth [manifest](ascendc/operators/manifest.tsv) column. See [Environment Setup](docs/en/context/quick_install.md) for the complete installation steps, SoC support matrix, and environment variable configuration.
 
 ## ⬇️ Getting the Source
 
@@ -93,7 +93,7 @@ bash build.sh --clean                               # clean this CANN/model befo
 bash build.sh --ops=complex_mul,complex_mul_grad    # build only the given operators
 bash build.sh --install --skip-tests                # install and skip the whl smoke test
 bash build.sh --soc=910b -j16                # pick an A2 SOC and parallelism
-bash build.sh --soc=910c --ops=complex_mul  # A3 currently builds ComplexMul only
+bash build.sh --soc=910c --ops=complex_mul  # Build just ComplexMul for A3
 ```
 
 See [Build Options](docs/en/context/build.md) for the complete build entry and option reference.
@@ -130,11 +130,11 @@ Verify accuracy, performance and device memory on each supported device. For pro
 
 ## 📖 Supported API List
 
-The current delivery contains 13 AscendC operators, 8 Triton-Ascend operators and 3 Composite-Torch operators:
+The table lists common APIs. See the [operator list](docs/en/op_list.md) for all operators and supported devices.
 
 | Name / OpType | Backend / Deliverable | Function | dtype / format |
 |---------------|-----------------------|----------|----------------|
-| [`ComplexMul`](ascendc/operators/complex_mul/) | AscendC / OPP `.run` (AIV-only) | complex element-wise multiply: `(ur, ui), (vr, vi) -> (wr, wi)` | `float32` / `ND`, all tensors share a shape. Full set on A2; currently the only A3 AscendC operator |
+| [`ComplexMul`](ascendc/operators/complex_mul/) | AscendC / OPP `.run` (AIV-only) | complex element-wise multiply: `(ur, ui), (vr, vi) -> (wr, wi)` | `float32` / `ND`, all tensors share a shape. Forward pass on both A2 and A3 |
 | [`ComplexMulGrad`](ascendc/operators/complex_mul_grad/) | AscendC / OPP `.run` (AIV-only) | backward of `ComplexMul` | `float32` / `ND`, all tensors share a shape |
 | [`Complex64Mul`](ascendc/operators/complex64_mul/) | AscendC / OPP `.run` (AIV-only) | interleaved `complex64` element-wise multiply: `u * v -> w`, a vector replacement for same-device complex `a * b` | `complex64` / `ND`, all tensors share a shape |
 | [`Complex64MulGrad`](ascendc/operators/complex64_mul_grad/) | AscendC / OPP `.run` (AIV-only) | backward of `Complex64Mul` | `complex64` / `ND`, all tensors share a shape |

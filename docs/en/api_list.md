@@ -7,6 +7,7 @@ All public APIs are exposed by the Python package `oil_gas_ops_prospect`. That d
 ```text
 oil_gas_ops_prospect
 ├── complex_mul           # complex_mul, torch_complex_mul, torch_complex_mul_grad
+├── haar_dwt1d            # haar_dwt1d, torch_haar_dwt1d
 ├── complex64_mul         # complex64_mul, torch_complex64_mul, torch_complex64_mul_grad
 ├── fused_bias_softmax    # fused_bias_softmax, fused_softmax_grad, attention_core, torch_*
 ├── conv3d_gelu           # conv3d_gelu
@@ -71,6 +72,36 @@ def torch_complex_mul_grad(
 ```
 
 The formulas and constraints are those of [Operator List · ComplexMul / ComplexMulGrad](op_list.md#complexmul). Neither uses the NPU custom operator.
+
+---
+
+## `oil_gas_ops_prospect.haar_dwt1d`
+
+### `haar_dwt1d`
+
+`haar_dwt1d(x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]`
+
+`x` (`float32 [B, T]`) → `a` (`float32 [B, ceil(T/2)]`), `d` (`float32 [B, ceil(T/2)]`)
+
+Return approximation and detail coefficients in that order. Pair an odd final sample with itself, making the last detail zero.
+
+Supply a contiguous ND tensor with positive dimensions and finite values. Input magnitudes must be at most 1e6.
+
+`OIL_GAS_OPS_HAAR_DWT1D_IMPL` defaults to `torch`. Set it to `ascendc` or `auto` to use the Ascend C extension on NPU inputs. Set `OIL_GAS_OPS_REQUIRE_ASCENDC_HAAR_DWT1D=1` to disallow fallback to PyTorch. The public API uses `autograd.Function.apply`. Backward computes the input gradient using PyTorch operations. [On-device results · Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/haar_dwt1d_precision_perf.md)
+
+```python
+import os
+import torch
+import torch_npu
+from oil_gas_ops_prospect.haar_dwt1d import haar_dwt1d
+
+os.environ["OIL_GAS_OPS_HAAR_DWT1D_IMPL"] = "ascendc"
+x = torch.tensor([[1., 3., 5.]]).to("npu:0")
+a, d = haar_dwt1d(x)
+print(a.cpu(), d.cpu())
+```
+
+[Build and test](../../tests/ascendc/haar_dwt1d/README.md) · [ACLNN](../../examples/aclnn/haar_dwt1d/)
 
 ---
 
@@ -751,6 +782,7 @@ Once the OPP `.run` package is installed, the CANN side uses the standard two-ph
 | API | OpType | Tensors (in order) | Notes |
 |-----|--------|--------------------|-------|
 | `aclnnComplexMul` / `aclnnComplexMulGetWorkspaceSize` | `ComplexMul` | `ur, ui, vr, vi → wr, wi` | all `float32` / `ND`, identical shapes |
+| `aclnnHaarDwt1d` / `aclnnHaarDwt1dGetWorkspaceSize` | `HaarDwt1d` | `x → a, d` | `float32` / `ND` |
 | `aclnnComplexMulGrad` / `aclnnComplexMulGradGetWorkspaceSize` | `ComplexMulGrad` | `gwr, gwi, ur, ui, vr, vi → gur, gui, gvr, gvi` | all `float32` / `ND`, identical shapes (910B only) |
 | `aclnnComplex64Mul` / `aclnnComplex64MulGetWorkspaceSize` | `Complex64Mul` | `u, v → w` | all `complex64` / `ND`, identical shapes |
 | `aclnnComplex64MulGrad` / `aclnnComplex64MulGradGetWorkspaceSize` | `Complex64MulGrad` | `gw, u, v → gu, gv` | all `complex64` / `ND`, identical shapes; `gu` and `gv` are independent outputs |
@@ -778,6 +810,8 @@ Custom environment variables all use the `OIL_GAS_OPS_` prefix.
 | Environment Variable | Values | Default | Description |
 |----------------------|--------|---------|-------------|
 | `OIL_GAS_OPS_COMPLEX_MUL_IMPL` | `torch` / `ascendc` / `auto` | `torch` | implementation selection for `complex_mul` |
+| `OIL_GAS_OPS_HAAR_DWT1D_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `haar_dwt1d` |
+| `OIL_GAS_OPS_REQUIRE_ASCENDC_HAAR_DWT1D` | `0` / `1` | `0` | `haar_dwt1d` requires the Ascend C path |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_COMPLEX_MUL` | `0` / `1` | `0` | set to `1` to forbid the PyTorch fallback and raise on an AscendC failure |
 | `OIL_GAS_OPS_COMPLEX64_MUL_IMPL` | `torch` / `ascendc` / `auto` | `torch` | implementation selection for `complex64_mul` |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_COMPLEX64_MUL` | `0` / `1` | `0` | set to `1` to forbid the PyTorch fallback and raise on an AscendC failure |

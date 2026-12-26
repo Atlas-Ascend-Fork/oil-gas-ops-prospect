@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import os
+import runpy
 import subprocess
 import sys
 from pathlib import Path
@@ -45,6 +46,11 @@ def main() -> int:
         print(f"[ERROR]: missing {exe}", file=sys.stderr)
         return 1
 
+    # Typed references also check booleans, complex data and multi-output contracts.
+    typed = None
+    if cfg.get("typed_reference", False):
+        typed = runpy.run_path(str(current / "scripts" / "gen_data.py"))
+
     for case in cases:
         name = case["name"]
         shape = case["shape"]
@@ -54,6 +60,12 @@ def main() -> int:
             d.mkdir(exist_ok=True)
             for leftover in d.glob("*.bin"):
                 leftover.unlink()
+        if typed is not None:
+            sample = typed["generate"](case)
+            subprocess.check_call([str(exe)], cwd=current / "output")
+            typed["verify"](sample)
+            print(f"[INFO]: case {name} pass")
+            continue
         gen_cmd = ["python3", str(current / "scripts" / "gen_data.py"), "--shape", ",".join(str(d) for d in shape)]
         # 除 name/shape 外的键都传给该算子自己的 gen_data.py，键名必须已是它的参数。
         # 现有四套 ST：ComplexMul / Grad 只有 name+shape；FusedBiasSoftmax 有 bias1；

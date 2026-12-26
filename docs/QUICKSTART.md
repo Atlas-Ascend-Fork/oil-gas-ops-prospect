@@ -9,7 +9,7 @@
 | 项 | 要求 |
 |----|------|
 | CANN | 9.0.0 官方版本（Toolkit 包 + 对应 SoC 的 Ops 包） |
-| SoC | Atlas A2 / 910B（`910b`）；Atlas A3 当前仅 `ComplexMul`（`910c`） |
+| SoC | Atlas A2 / 910B（`910b`）和 Atlas A3 / 910C（`910c`），具体支持范围见[算子列表](zh/op_list.md) |
 | Python | >= 3.10 |
 | Python 依赖 | `torch`、`torch-npu`，以及 **Triton-Ascend 3.2.1**（不要用 PyPI 社区 `triton` 代替） |
 | NPU 设备 | 与编译目标匹配的 910B 或 910C 真机 |

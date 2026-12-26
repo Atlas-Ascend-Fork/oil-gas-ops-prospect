@@ -1,0 +1,12 @@
+/** Copyright (c) 2026 Huawei Technologies Co., Ltd. Licensed under the Apache License, Version 2.0. */
+#ifndef HAAR_DWT1D_TILING_DATA_DEF_H
+#define HAAR_DWT1D_TILING_DATA_DEF_H
+#include "register/tilingdata_base.h"
+#include "../op_kernel/haar_dwt1d_tiling.h"
+namespace optiling {
+BEGIN_TILING_DATA_DEF(HaarDwt1dTilingDataDef)
+TILING_DATA_FIELD_DEF_ARR(uint32_t, sizeof(HaarDwt1dTilingData) / sizeof(uint32_t), words);
+END_TILING_DATA_DEF;
+REGISTER_TILING_DATA_CLASS(HaarDwt1d, HaarDwt1dTilingDataDef)
+} // namespace optiling
+#endif
