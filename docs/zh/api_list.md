@@ -12,6 +12,7 @@ oil_gas_ops_prospect
 ├── complex64_mul         # complex64_mul, torch_complex64_mul, torch_complex64_mul_grad
 ├── local_peak_mask1d     # local_peak_mask1d, torch_local_peak_mask1d
 ├── fused_bias_softmax    # fused_bias_softmax, fused_softmax_grad, attention_core, torch_*
+├── muscl_minmod_reconstruct # muscl_minmod_reconstruct, torch_muscl_minmod_reconstruct
 ├── conv3d_gelu           # conv3d_gelu
 ├── phase_unwrap_1d       # phase_unwrap_1d, torch_phase_unwrap_1d
 ├── custom_gru_v2         # custom_gru_v2, CustomGRU
@@ -330,6 +331,36 @@ def torch_fused_softmax_grad(
 ```
 
 均在 fp32 域计算、非原地，写回原 dtype。供对拍与 CPU 测试。
+
+---
+
+## `oil_gas_ops_prospect.muscl_minmod_reconstruct`
+
+### `muscl_minmod_reconstruct`
+
+`muscl_minmod_reconstruct(q: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]`
+
+`q` (`float32 [B, N]`) → `left` (`float32 [B, N]`), `right` (`float32 [B, N]`)
+
+前后差分同号时，斜率 `s` 取绝对值较小的差分，否则取零。每个单元分别返回 `q − s/2` 和 `q + s/2`，首尾单元通过周期边界相邻。
+
+输入为连续 ND 张量，各维均为正，元素须有限。`N ≥ 3`，输入绝对值不超过 1e6。
+
+`OIL_GAS_OPS_MUSCL_MINMOD_RECONSTRUCT_IMPL` 默认为 `torch`。设为 `ascendc` 或 `auto` 后，NPU 张量使用 Ascend C 扩展。再设 `OIL_GAS_OPS_REQUIRE_ASCENDC_MUSCL_MINMOD_RECONSTRUCT=1` 会拒绝回退到 PyTorch。公开接口通过 `autograd.Function.apply` 调用。反向用 PyTorch 表达式计算输入梯度。 [上板结果 · Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/muscl_minmod_reconstruct_precision_perf.md)
+
+```python
+import os
+import torch
+import torch_npu
+from oil_gas_ops_prospect.muscl_minmod_reconstruct import muscl_minmod_reconstruct
+
+os.environ["OIL_GAS_OPS_MUSCL_MINMOD_RECONSTRUCT_IMPL"] = "ascendc"
+q = torch.tensor([[0., 1., 2., 4.]]).to("npu:0")
+left, right = muscl_minmod_reconstruct(q)
+print(left.cpu(), right.cpu())
+```
+
+[编译和验证](../../tests/ascendc/muscl_minmod_reconstruct/README.md) · [ACLNN](../../examples/aclnn/muscl_minmod_reconstruct/)
 
 ---
 
@@ -911,6 +942,7 @@ TensorMask `SwapAlign2Nat`。`x [N,C,H,W]` 且 `C` 为完全平方数；返回
 | `aclnnComplexMulGrad` / `aclnnComplexMulGradGetWorkspaceSize` | `ComplexMulGrad` | `gwr, gwi, ur, ui, vr, vi → gur, gui, gvr, gvi` | 全部 `float32` / `ND`，同 shape （仅 910B）|
 | `aclnnLocalPeakMask1d` / `aclnnLocalPeakMask1dGetWorkspaceSize` | `LocalPeakMask1d` | `x → mask` | `float32 → bool` / `ND` |
 | `aclnnComplex64Mul` / `aclnnComplex64MulGetWorkspaceSize` | `Complex64Mul` | `u, v → w` | 全部 `complex64` / `ND`，同 shape |
+| `aclnnMusclMinmodReconstruct` / `aclnnMusclMinmodReconstructGetWorkspaceSize` | `MusclMinmodReconstruct` | `q → left, right` | `float32` / `ND` |
 | `aclnnComplex64MulGrad` / `aclnnComplex64MulGradGetWorkspaceSize` | `Complex64MulGrad` | `gw, u, v → gu, gv` | 全部 `complex64` / `ND`，同 shape；`gu`、`gv` 为两个独立输出 |
 | `aclnnPhaseUnwrap1d` / `aclnnPhaseUnwrap1dGetWorkspaceSize` | `PhaseUnwrap1d` | `phase → unwrapped` | `float32` / `ND` |
 | `aclnnFusedBiasSoftmax` / `aclnnFusedBiasSoftmaxGetWorkspaceSize` | `FusedBiasSoftmax` | `x, bias1, bias2 → y` | `bias1`/`bias2` 可为 `nullptr`；`y` 可与 `x` 别名 |
@@ -946,6 +978,8 @@ Triton 算子没有 aclnn 入口。
 | `OIL_GAS_OPS_LOCAL_PEAK_MASK1D_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `local_peak_mask1d` |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_LOCAL_PEAK_MASK1D` | `0` / `1` | `0` | `local_peak_mask1d` 强制使用 Ascend C |
 | `OIL_GAS_OPS_COMPLEX64_MUL_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `complex64_mul` 的实现选择 |
+| `OIL_GAS_OPS_MUSCL_MINMOD_RECONSTRUCT_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `muscl_minmod_reconstruct` |
+| `OIL_GAS_OPS_REQUIRE_ASCENDC_MUSCL_MINMOD_RECONSTRUCT` | `0` / `1` | `0` | `muscl_minmod_reconstruct` 强制使用 Ascend C |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_COMPLEX64_MUL` | `0` / `1` | `0` | 置 `1` 时禁止回退到 PyTorch，AscendC 调用失败直接抛异常 |
 | `OIL_GAS_OPS_PHASE_UNWRAP_1D_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `phase_unwrap_1d` |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_PHASE_UNWRAP_1D` | `0` / `1` | `0` | `phase_unwrap_1d` 强制使用 Ascend C |

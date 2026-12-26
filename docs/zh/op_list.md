@@ -14,6 +14,7 @@
 | `ComplexMulGrad` | AscendC | `aclnnComplexMulGrad`（反向由 `complex_mul` 的 autograd 调用） | [`ascendc/operators/complex_mul_grad/`](../../ascendc/operators/complex_mul_grad/) | `ComplexMul` 的反向 | `float32` / `ND` | Ascend 910B |
 | `LocalPeakMask1d` | AscendC | `aclnnLocalPeakMask1d` / `local_peak_mask1d` | [`ascendc/operators/local_peak_mask1d/`](../../ascendc/operators/local_peak_mask1d/) | 地震道局部峰值掩码 | `float32 → bool` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/local_peak_mask1d_precision_perf.md) |
 | `Complex64Mul` | AscendC | `aclnnComplex64Mul` / `complex64_mul` | [`ascendc/operators/complex64_mul/`](../../ascendc/operators/complex64_mul/) | 交错 `complex64` 逐点乘，替换 `u * v` | `complex64` / `ND` | Ascend 910B |
+| `MusclMinmodReconstruct` | AscendC | `aclnnMusclMinmodReconstruct` / `muscl_minmod_reconstruct` | [`ascendc/operators/muscl_minmod_reconstruct/`](../../ascendc/operators/muscl_minmod_reconstruct/) | MUSCL 一维 minmod 界面重构 | `float32` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/muscl_minmod_reconstruct_precision_perf.md) |
 | `Complex64MulGrad` | AscendC | `aclnnComplex64MulGrad`（反向由 `complex64_mul` 的 autograd 调用） | [`ascendc/operators/complex64_mul_grad/`](../../ascendc/operators/complex64_mul_grad/) | `Complex64Mul` 的反向 | `complex64` / `ND` | Ascend 910B |
 | `PhaseUnwrap1d` | AscendC | `aclnnPhaseUnwrap1d` / `phase_unwrap_1d` | [`ascendc/operators/phase_unwrap_1d/`](../../ascendc/operators/phase_unwrap_1d/) | 沿时间轴的一维相位解缠 | `float32` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/phase_unwrap_1d_precision_perf.md) |
 | `FusedBiasSoftmax` | AscendC | `aclnnFusedBiasSoftmax` / `fused_bias_softmax` / `fused_bias_softmax_` | [`ascendc/operators/fused_bias_softmax/`](../../ascendc/operators/fused_bias_softmax/) | `softmax(x + bias1 + bias2, -1)`；Python API 有独立输出和原地两种形式 | `fp32` / `fp16` / `bf16` / `ND` | Ascend 910B |
@@ -192,6 +193,20 @@ GM 上按 `[r,i,r,i,...]` 连续存放；kernel 整段连续搬入 UB，用 16×
 - 精度验收：相对误差默认阈值 `1e-5`（见 [`tests/ascendc/complex64_mul/`](../../tests/ascendc/complex64_mul/)）。
 
 Python 侧没有单独的 `complex64_mul_grad` 函数；反向由 `complex64_mul` 的 `torch.autograd.Function` 调用 `Complex64MulGrad`。
+
+---
+
+### MusclMinmodReconstruct
+
+[MUSCL 一维 minmod 界面重构](../../docs/experiment/design/muscl_minmod_reconstruct/muscl_minmod_reconstruct算子设计文档.md)
+
+`q` (`float32 [B, N]`) → `left` (`float32 [B, N]`), `right` (`float32 [B, N]`)
+
+`s = minmod(q[i]−q[i−1], q[i+1]−q[i]), left[i] = q[i]−s/2, right[i] = q[i]+s/2`
+
+前后差分同号时，斜率 `s` 取绝对值较小的差分，否则取零。每个单元分别返回 `q − s/2` 和 `q + s/2`，首尾单元通过周期边界相邻。
+
+输入为连续 ND 张量，各维均为正，元素须有限。`N ≥ 3`，输入绝对值不超过 1e6。
 
 ---
 

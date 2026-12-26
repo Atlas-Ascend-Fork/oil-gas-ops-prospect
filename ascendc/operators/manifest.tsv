@@ -7,6 +7,7 @@ haar_dwt1d	HaarDwt1d	haar_dwt1d.cpp	a2,a3
 complex64_mul_grad	Complex64MulGrad	complex64_mul_grad.cpp	a2
 local_peak_mask1d	LocalPeakMask1d	local_peak_mask1d.cpp	a2,a3
 fused_bias_softmax	FusedBiasSoftmax	fused_bias_softmax.cpp	a2
+muscl_minmod_reconstruct	MusclMinmodReconstruct	muscl_minmod_reconstruct.cpp	a2,a3
 fused_softmax_grad	FusedSoftmaxGrad	fused_softmax_grad.cpp	a2
 phase_unwrap_1d	PhaseUnwrap1d	phase_unwrap_1d.cpp	a2,a3
 conv3d_gelu	Conv3DGelu	conv3d_gelu.cpp	a2

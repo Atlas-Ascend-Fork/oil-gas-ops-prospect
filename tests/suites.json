@@ -36,6 +36,11 @@
       "run": "tests/st/aclnnComplex64MulGrad/run.sh"
     },
     {
+      "op": "muscl_minmod_reconstruct",
+      "name": "aclnnMusclMinmodReconstruct",
+      "run": "tests/st/aclnnMusclMinmodReconstruct/run.sh"
+    },
+    {
       "op": "fused_bias_softmax",
       "name": "aclnnFusedBiasSoftmax",
       "run": "tests/st/aclnnFusedBiasSoftmax/run.sh"
@@ -109,6 +114,10 @@
     {
       "op": "conv3d_gelu",
       "script": "tests/ascendc/conv3d_gelu/test_conv3d_gelu_npu.py"
+    },
+    {
+      "op": "muscl_minmod_reconstruct",
+      "script": "tests/ascendc/muscl_minmod_reconstruct/test_muscl_minmod_reconstruct.py"
     },
     {
       "op": "conv3d_custom",
@@ -187,6 +196,10 @@
     {
       "op": "complex64_mul_grad",
       "run": "examples/aclnn/complex64_mul_grad/run.sh"
+    },
+    {
+      "op": "muscl_minmod_reconstruct",
+      "run": "examples/aclnn/muscl_minmod_reconstruct/run.sh"
     },
     {
       "op": "fused_bias_softmax",

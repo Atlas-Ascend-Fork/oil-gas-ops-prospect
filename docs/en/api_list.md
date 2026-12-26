@@ -12,6 +12,7 @@ oil_gas_ops_prospect
 ├── complex64_mul         # complex64_mul, torch_complex64_mul, torch_complex64_mul_grad
 ├── local_peak_mask1d     # local_peak_mask1d, torch_local_peak_mask1d
 ├── fused_bias_softmax    # fused_bias_softmax, fused_softmax_grad, attention_core, torch_*
+├── muscl_minmod_reconstruct # muscl_minmod_reconstruct, torch_muscl_minmod_reconstruct
 ├── conv3d_gelu           # conv3d_gelu
 ├── phase_unwrap_1d       # phase_unwrap_1d, torch_phase_unwrap_1d
 ├── custom_gru_v2         # custom_gru_v2, CustomGRU
@@ -330,6 +331,36 @@ def torch_fused_softmax_grad(
 ```
 
 Both compute in the fp32 domain, are not in place, and write back in the original dtype. They exist for comparison and CPU testing.
+
+---
+
+## `oil_gas_ops_prospect.muscl_minmod_reconstruct`
+
+### `muscl_minmod_reconstruct`
+
+`muscl_minmod_reconstruct(q: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]`
+
+`q` (`float32 [B, N]`) → `left` (`float32 [B, N]`), `right` (`float32 [B, N]`)
+
+Use periodic neighbors. For two differences of the same sign, minmod keeps the one of smaller magnitude. Otherwise the slope is zero. Return both faces of each cell.
+
+Supply a contiguous ND tensor with positive dimensions and finite values. Require N ≥ 3 and input magnitudes at most 1e6.
+
+`OIL_GAS_OPS_MUSCL_MINMOD_RECONSTRUCT_IMPL` defaults to `torch`. Set it to `ascendc` or `auto` to use the Ascend C extension on NPU inputs. Set `OIL_GAS_OPS_REQUIRE_ASCENDC_MUSCL_MINMOD_RECONSTRUCT=1` to disallow fallback to PyTorch. The public API uses `autograd.Function.apply`. Backward computes the input gradient using PyTorch operations. [On-device results · Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/muscl_minmod_reconstruct_precision_perf.md)
+
+```python
+import os
+import torch
+import torch_npu
+from oil_gas_ops_prospect.muscl_minmod_reconstruct import muscl_minmod_reconstruct
+
+os.environ["OIL_GAS_OPS_MUSCL_MINMOD_RECONSTRUCT_IMPL"] = "ascendc"
+q = torch.tensor([[0., 1., 2., 4.]]).to("npu:0")
+left, right = muscl_minmod_reconstruct(q)
+print(left.cpu(), right.cpu())
+```
+
+[Build and test](../../tests/ascendc/muscl_minmod_reconstruct/README.md) · [ACLNN](../../examples/aclnn/muscl_minmod_reconstruct/)
 
 ---
 
@@ -911,6 +942,7 @@ Once the OPP `.run` package is installed, the CANN side uses the standard two-ph
 | `aclnnComplexMulGrad` / `aclnnComplexMulGradGetWorkspaceSize` | `ComplexMulGrad` | `gwr, gwi, ur, ui, vr, vi → gur, gui, gvr, gvi` | all `float32` / `ND`, identical shapes (910B only) |
 | `aclnnLocalPeakMask1d` / `aclnnLocalPeakMask1dGetWorkspaceSize` | `LocalPeakMask1d` | `x → mask` | `float32 → bool` / `ND` |
 | `aclnnComplex64Mul` / `aclnnComplex64MulGetWorkspaceSize` | `Complex64Mul` | `u, v → w` | all `complex64` / `ND`, identical shapes |
+| `aclnnMusclMinmodReconstruct` / `aclnnMusclMinmodReconstructGetWorkspaceSize` | `MusclMinmodReconstruct` | `q → left, right` | `float32` / `ND` |
 | `aclnnComplex64MulGrad` / `aclnnComplex64MulGradGetWorkspaceSize` | `Complex64MulGrad` | `gw, u, v → gu, gv` | all `complex64` / `ND`, identical shapes; `gu` and `gv` are independent outputs |
 | `aclnnPhaseUnwrap1d` / `aclnnPhaseUnwrap1dGetWorkspaceSize` | `PhaseUnwrap1d` | `phase → unwrapped` | `float32` / `ND` |
 | `aclnnFusedBiasSoftmax` / `aclnnFusedBiasSoftmaxGetWorkspaceSize` | `FusedBiasSoftmax` | `x, bias1, bias2 → y` | `bias1`/`bias2` may be `nullptr`; `y` may alias `x` |
@@ -946,6 +978,8 @@ Custom environment variables all use the `OIL_GAS_OPS_` prefix.
 | `OIL_GAS_OPS_LOCAL_PEAK_MASK1D_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `local_peak_mask1d` |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_LOCAL_PEAK_MASK1D` | `0` / `1` | `0` | `local_peak_mask1d` requires the Ascend C path |
 | `OIL_GAS_OPS_COMPLEX64_MUL_IMPL` | `torch` / `ascendc` / `auto` | `torch` | implementation selection for `complex64_mul` |
+| `OIL_GAS_OPS_MUSCL_MINMOD_RECONSTRUCT_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `muscl_minmod_reconstruct` |
+| `OIL_GAS_OPS_REQUIRE_ASCENDC_MUSCL_MINMOD_RECONSTRUCT` | `0` / `1` | `0` | `muscl_minmod_reconstruct` requires the Ascend C path |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_COMPLEX64_MUL` | `0` / `1` | `0` | set to `1` to forbid the PyTorch fallback and raise on an AscendC failure |
 | `OIL_GAS_OPS_PHASE_UNWRAP_1D_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `phase_unwrap_1d` |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_PHASE_UNWRAP_1D` | `0` / `1` | `0` | `phase_unwrap_1d` requires the Ascend C path |

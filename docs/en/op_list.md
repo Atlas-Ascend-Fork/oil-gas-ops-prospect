@@ -14,6 +14,7 @@ This repository provides AscendC/CANN OPP, Triton-Ascend and Composite-Torch (pu
 | `ComplexMulGrad` | AscendC | `aclnnComplexMulGrad` (the backward is driven by the autograd of `complex_mul`) | [`ascendc/operators/complex_mul_grad/`](../../ascendc/operators/complex_mul_grad/) | backward of `ComplexMul` | `float32` / `ND` | Ascend 910B |
 | `LocalPeakMask1d` | AscendC | `aclnnLocalPeakMask1d` / `local_peak_mask1d` | [`ascendc/operators/local_peak_mask1d/`](../../ascendc/operators/local_peak_mask1d/) | Strict local peak mask | `float32 → bool` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/local_peak_mask1d_precision_perf.md) |
 | `Complex64Mul` | AscendC | `aclnnComplex64Mul` / `complex64_mul` | [`ascendc/operators/complex64_mul/`](../../ascendc/operators/complex64_mul/) | interleaved `complex64` multiply, replaces `u * v` | `complex64` / `ND` | Ascend 910B |
+| `MusclMinmodReconstruct` | AscendC | `aclnnMusclMinmodReconstruct` / `muscl_minmod_reconstruct` | [`ascendc/operators/muscl_minmod_reconstruct/`](../../ascendc/operators/muscl_minmod_reconstruct/) | MUSCL reconstruction with minmod | `float32` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/muscl_minmod_reconstruct_precision_perf.md) |
 | `Complex64MulGrad` | AscendC | `aclnnComplex64MulGrad` (the backward is driven by the autograd of `complex64_mul`) | [`ascendc/operators/complex64_mul_grad/`](../../ascendc/operators/complex64_mul_grad/) | backward of `Complex64Mul` | `complex64` / `ND` | Ascend 910B |
 | `PhaseUnwrap1d` | AscendC | `aclnnPhaseUnwrap1d` / `phase_unwrap_1d` | [`ascendc/operators/phase_unwrap_1d/`](../../ascendc/operators/phase_unwrap_1d/) | Phase unwrapping along time | `float32` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/phase_unwrap_1d_precision_perf.md) |
 | `FusedBiasSoftmax` | AscendC | `aclnnFusedBiasSoftmax` / `fused_bias_softmax` / `fused_bias_softmax_` | [`ascendc/operators/fused_bias_softmax/`](../../ascendc/operators/fused_bias_softmax/) | `softmax(x + bias1 + bias2, -1)`; Python APIs provide out-of-place and in-place forms | `fp32` / `fp16` / `bf16` / `ND` | Ascend 910B |
@@ -192,6 +193,20 @@ Inputs \(u, v \in \mathbb{C}\), output \(w = u \cdot v\), the same operation as 
 - Precision acceptance: relative error with a default threshold of `1e-5` (see [`tests/ascendc/complex64_mul/`](../../tests/ascendc/complex64_mul/)).
 
 There is no separate `complex64_mul_grad` function on the Python side; the backward is invoked through the `torch.autograd.Function` of `complex64_mul`, which calls `Complex64MulGrad`.
+
+---
+
+### MusclMinmodReconstruct
+
+MUSCL reconstruction with minmod
+
+`q` (`float32 [B, N]`) → `left` (`float32 [B, N]`), `right` (`float32 [B, N]`)
+
+`s = minmod(q[i]−q[i−1], q[i+1]−q[i]), left[i] = q[i]−s/2, right[i] = q[i]+s/2`
+
+Use periodic neighbors. For two differences of the same sign, minmod keeps the one of smaller magnitude. Otherwise the slope is zero. Return both faces of each cell.
+
+Supply a contiguous ND tensor with positive dimensions and finite values. Require N ≥ 3 and input magnitudes at most 1e6.
 
 ---
 
