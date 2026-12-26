@@ -18,6 +18,7 @@ This repository provides AscendC/CANN OPP, Triton-Ascend and Composite-Torch (pu
 | `Complex64MulGrad` | AscendC | `aclnnComplex64MulGrad` (the backward is driven by the autograd of `complex64_mul`) | [`ascendc/operators/complex64_mul_grad/`](../../ascendc/operators/complex64_mul_grad/) | backward of `Complex64Mul` | `complex64` / `ND` | Ascend 910B |
 | `PhaseUnwrap1d` | AscendC | `aclnnPhaseUnwrap1d` / `phase_unwrap_1d` | [`ascendc/operators/phase_unwrap_1d/`](../../ascendc/operators/phase_unwrap_1d/) | Phase unwrapping along time | `float32` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/phase_unwrap_1d_precision_perf.md) |
 | `FusedBiasSoftmax` | AscendC | `aclnnFusedBiasSoftmax` / `fused_bias_softmax` / `fused_bias_softmax_` | [`ascendc/operators/fused_bias_softmax/`](../../ascendc/operators/fused_bias_softmax/) | `softmax(x + bias1 + bias2, -1)`; Python APIs provide out-of-place and in-place forms | `fp32` / `fp16` / `bf16` / `ND` | Ascend 910B |
+| `RickerWavelet` | AscendC | `aclnnRickerWavelet` / `ricker_wavelet` | [`ascendc/operators/ricker_wavelet/`](../../ascendc/operators/ricker_wavelet/) | Ricker wavelet | `float32` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/ricker_wavelet_precision_perf.md) |
 | `FusedSoftmaxGrad` | AscendC | `aclnnFusedSoftmaxGrad` / `fused_softmax_grad` / `fused_softmax_grad_` | [`ascendc/operators/fused_softmax_grad/`](../../ascendc/operators/fused_softmax_grad/) | attention softmax JVP; Python APIs provide out-of-place and in-place forms | `fp32` / `fp16` / `bf16` / `ND` | Ascend 910B |
 | `SeismicTimePowerGain` | AscendC | `aclnnSeismicTimePowerGain` / `seismic_time_power_gain` | [`ascendc/operators/seismic_time_power_gain/`](../../ascendc/operators/seismic_time_power_gain/) | Seismic time-power gain | `float32` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/seismic_time_power_gain_precision_perf.md) |
 | `Conv3DGelu` | AscendC | `aclnnConv3dGeluCustom` / `conv3d_gelu` | [`ascendc/operators/conv3d_gelu/`](../../ascendc/operators/conv3d_gelu/) | `gelu_tanh(conv3d(x, weight, bias))` | `float32` / `NCDHW` | Ascend 910B |
@@ -285,6 +286,20 @@ The Python `fused_bias_softmax` API is always out of place and accepts non-conti
 - tiling keys: `0=fp32`, `1=fp16`, `2=bf16`.
 - The tiling algorithm lives in `op_host/fused_bias_softmax_tiling_core.h` and is covered by [`tests/ut/op_host/fused_bias_softmax/test_fused_bias_softmax_tiling.cpp`](../../tests/ut/op_host/fused_bias_softmax/test_fused_bias_softmax_tiling.cpp).
 - Precision acceptance ([`tests/ascendc/fused_bias_softmax/`](../../tests/ascendc/fused_bias_softmax/)): fp32 `max_diff ≤ 1e-5`; bf16 contract `atol=2e-2, rtol=4e-3`.
+
+---
+
+### RickerWavelet
+
+Ricker wavelet
+
+`t` (`float32 [N]`) → `wavelet` (`float32 [N]`)
+
+`u = π f (t[i] − tc), wavelet[i] = amplitude × (1 − 2u²) × exp(−u²)`
+
+Evaluate the wavelet in the supplied time order. The center value is amplitude. Samples equidistant from tc have equal values.
+
+Supply a contiguous ND tensor with positive dimensions and finite values. Use seconds for t and tc and Hz for the positive frequency f. All scalars must be finite and abs(amplitude) ≤ 1e6.
 
 ---
 

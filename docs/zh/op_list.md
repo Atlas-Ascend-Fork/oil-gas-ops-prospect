@@ -18,6 +18,7 @@
 | `Complex64MulGrad` | AscendC | `aclnnComplex64MulGrad`（反向由 `complex64_mul` 的 autograd 调用） | [`ascendc/operators/complex64_mul_grad/`](../../ascendc/operators/complex64_mul_grad/) | `Complex64Mul` 的反向 | `complex64` / `ND` | Ascend 910B |
 | `PhaseUnwrap1d` | AscendC | `aclnnPhaseUnwrap1d` / `phase_unwrap_1d` | [`ascendc/operators/phase_unwrap_1d/`](../../ascendc/operators/phase_unwrap_1d/) | 沿时间轴的一维相位解缠 | `float32` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/phase_unwrap_1d_precision_perf.md) |
 | `FusedBiasSoftmax` | AscendC | `aclnnFusedBiasSoftmax` / `fused_bias_softmax` / `fused_bias_softmax_` | [`ascendc/operators/fused_bias_softmax/`](../../ascendc/operators/fused_bias_softmax/) | `softmax(x + bias1 + bias2, -1)`；Python API 有独立输出和原地两种形式 | `fp32` / `fp16` / `bf16` / `ND` | Ascend 910B |
+| `RickerWavelet` | AscendC | `aclnnRickerWavelet` / `ricker_wavelet` | [`ascendc/operators/ricker_wavelet/`](../../ascendc/operators/ricker_wavelet/) | Ricker 震源子波生成 | `float32` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/ricker_wavelet_precision_perf.md) |
 | `FusedSoftmaxGrad` | AscendC | `aclnnFusedSoftmaxGrad` / `fused_softmax_grad` / `fused_softmax_grad_` | [`ascendc/operators/fused_softmax_grad/`](../../ascendc/operators/fused_softmax_grad/) | 注意力 softmax JVP；Python API 有独立输出和原地两种形式 | `fp32` / `fp16` / `bf16` / `ND` | Ascend 910B |
 | `SeismicTimePowerGain` | AscendC | `aclnnSeismicTimePowerGain` / `seismic_time_power_gain` | [`ascendc/operators/seismic_time_power_gain/`](../../ascendc/operators/seismic_time_power_gain/) | 地震道时间幂增益 | `float32` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/seismic_time_power_gain_precision_perf.md) |
 | `Conv3DGelu` | AscendC | `aclnnConv3dGeluCustom` / `conv3d_gelu` | [`ascendc/operators/conv3d_gelu/`](../../ascendc/operators/conv3d_gelu/) | `gelu_tanh(conv3d(x, weight, bias))` | `float32` / `NCDHW` | Ascend 910B |
@@ -285,6 +286,20 @@ y = \mathrm{softmax}(x + b_1 + b_2,\; \mathrm{dim}=-1)
 - tiling key：`0=fp32`，`1=fp16`，`2=bf16`。
 - 切分算法在 `op_host/fused_bias_softmax_tiling_core.h`，由 [`tests/ut/op_host/fused_bias_softmax/test_fused_bias_softmax_tiling.cpp`](../../tests/ut/op_host/fused_bias_softmax/test_fused_bias_softmax_tiling.cpp) 覆盖。
 - 精度验收（[`tests/ascendc/fused_bias_softmax/`](../../tests/ascendc/fused_bias_softmax/)）：fp32 `max_diff ≤ 1e-5`；bf16 契约式 `atol=2e-2, rtol=4e-3`。
+
+---
+
+### RickerWavelet
+
+[Ricker 震源子波生成](../../docs/experiment/design/ricker_wavelet/ricker_wavelet算子设计文档.md)
+
+`t` (`float32 [N]`) → `wavelet` (`float32 [N]`)
+
+`u = π f (t[i] − tc), wavelet[i] = amplitude × (1 − 2u²) × exp(−u²)`
+
+时间单位为秒，主频以 Hz 计且须为正。中心采样值等于设定振幅，中心两侧等距采样对应相同的值。输出沿用输入采样顺序，振幅为零时输出全零。
+
+输入为连续 ND 张量，各维均为正，元素须有限。`t` 和 `tc` 以秒计，`f > 0` 以 Hz 计。标量均须有限，`abs(amplitude) ≤ 1e6`。
 
 ---
 

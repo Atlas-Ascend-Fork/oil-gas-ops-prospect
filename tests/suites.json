@@ -56,6 +56,11 @@
       "run": "tests/st/aclnnFusedSoftmaxGrad/run.sh"
     },
     {
+      "op": "ricker_wavelet",
+      "name": "aclnnRickerWavelet",
+      "run": "tests/st/aclnnRickerWavelet/run.sh"
+    },
+    {
       "op": "conv3d_gelu",
       "name": "aclnnConv3dGeluCustom",
       "run": "tests/st/aclnnConv3dGeluCustom/run.sh"
@@ -130,6 +135,10 @@
     {
       "op": "complex_addcmul",
       "script": "tests/composite/complex_addcmul/verify_complex_addcmul.py"
+    },
+    {
+      "op": "ricker_wavelet",
+      "script": "tests/ascendc/ricker_wavelet/test_ricker_wavelet.py"
     },
     {
       "op": "complex_index_select",
@@ -212,6 +221,10 @@
     {
       "op": "fused_softmax_grad",
       "run": "examples/aclnn/fused_softmax_grad/run.sh"
+    },
+    {
+      "op": "ricker_wavelet",
+      "run": "examples/aclnn/ricker_wavelet/run.sh"
     },
     {
       "op": "conv3d_gelu",

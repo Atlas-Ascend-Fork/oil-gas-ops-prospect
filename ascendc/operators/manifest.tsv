@@ -11,6 +11,7 @@ muscl_minmod_reconstruct	MusclMinmodReconstruct	muscl_minmod_reconstruct.cpp	a2,
 fused_softmax_grad	FusedSoftmaxGrad	fused_softmax_grad.cpp	a2
 phase_unwrap_1d	PhaseUnwrap1d	phase_unwrap_1d.cpp	a2,a3
 conv3d_gelu	Conv3DGelu	conv3d_gelu.cpp	a2
+ricker_wavelet	RickerWavelet	ricker_wavelet.cpp	a2,a3
 conv3d_gelu_grad	Conv3DGeluGrad	conv3d_gelu_grad.cpp	a2
 seismic_time_power_gain	SeismicTimePowerGain	seismic_time_power_gain.cpp	a2,a3
 custom_gru_v2	CustomGRUV2	custom_gruv2.cpp	a2

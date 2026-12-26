@@ -1,0 +1,25 @@
+{
+  "typed_reference": true,
+  "cases": [
+    {"name": "01_center_sample", "id": 1, "shape": [1]},
+    {"name": "02_symmetric_times", "id": 2, "shape": [2]},
+    {"name": "03_frequency_variant", "id": 3, "shape": [7]},
+    {"name": "04_negative_amplitude", "id": 4, "shape": [31]},
+    {"name": "05_zero_amplitude", "id": 5, "shape": [127]},
+    {"name": "06_remote_decay", "id": 6, "shape": [3]},
+    {"name": "07_shuffled_times", "id": 7, "shape": [1025]},
+    {"name": "08_legal_frequency_variant", "id": 8, "shape": [4097]},
+    {"name": "09_scale_dtype_mode_variant", "id": 9, "shape": [17]},
+    {"name": "10_scale_dtype_mode_variant", "id": 10, "shape": [63]},
+    {"name": "11_scale_dtype_mode_variant", "id": 11, "shape": [255]},
+    {"name": "12_scale_dtype_mode_variant", "id": 12, "shape": [511]},
+    {"name": "13_scale_dtype_mode_variant", "id": 13, "shape": [2049]},
+    {"name": "14_scale_dtype_mode_variant", "id": 14, "shape": [8193]},
+    {"name": "15_scale_dtype_mode_variant", "id": 15, "shape": [16385]},
+    {"name": "16_scale_dtype_mode_variant", "id": 16, "shape": [32769]},
+    {"name": "17_scale_dtype_mode_variant", "id": 17, "shape": [65537]},
+    {"name": "18_scale_dtype_mode_variant", "id": 18, "shape": [131073]},
+    {"name": "19_scale_dtype_mode_variant", "id": 19, "shape": [262145]},
+    {"name": "20_scale_dtype_mode_variant", "id": 20, "shape": [1048576]}
+  ]
+}

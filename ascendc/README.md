@@ -213,6 +213,7 @@ CANN 内部框架头（`op_host/tiling_base.h`、`op_host/tiling_templates_regis
 | `fused_softmax_grad` | `FusedSoftmaxGrad` | `aclnnFusedSoftmaxGrad` | `oil_gas_ops_prospect.fused_bias_softmax.fused_softmax_grad` | 注意力 softmax JVP；底层 aclnn 可原地覆写传入扩展的连续 `probs` |
 | `phase_unwrap_1d` | `PhaseUnwrap1d` | `aclnnPhaseUnwrap1d` | `oil_gas_ops_prospect.phase_unwrap_1d.phase_unwrap_1d` | [沿时间轴的一维相位解缠](operators/phase_unwrap_1d/README.md)（[Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../tests/reports/phase_unwrap_1d_precision_perf.md)） |
 | `conv3d_gelu` | `Conv3DGelu` | `aclnnConv3dGeluCustom` | `oil_gas_ops_prospect.conv3d_gelu.conv3d_gelu` | conv3d + tanh GELU，cube+vector，省掉中间激活 |
+| `ricker_wavelet` | `RickerWavelet` | `aclnnRickerWavelet` | `oil_gas_ops_prospect.ricker_wavelet.ricker_wavelet` | [Ricker 震源子波生成](operators/ricker_wavelet/README.md)（[Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../tests/reports/ricker_wavelet_precision_perf.md)） |
 | `conv3d_gelu_grad` | `Conv3DGeluGrad` | `aclnnConv3dGeluGrad` | 由 `conv3d_gelu` 的 autograd 调用 | 重算 conv3d，再 GELU 反向，再 conv3d 反向 |
 | `seismic_time_power_gain` | `SeismicTimePowerGain` | `aclnnSeismicTimePowerGain` | `oil_gas_ops_prospect.seismic_time_power_gain.seismic_time_power_gain` | [地震道时间幂增益](operators/seismic_time_power_gain/README.md)（[Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../tests/reports/seismic_time_power_gain_precision_perf.md)） |
 | `custom_gru_v2` | `CustomGRUV2` | `aclnnCustomGRUV2` | `oil_gas_ops_prospect.custom_gru_v2.custom_gru_v2` | 自研 GRU fused kernel，单向/双向 |

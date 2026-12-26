@@ -16,6 +16,7 @@ oil_gas_ops_prospect
 ├── conv3d_gelu           # conv3d_gelu
 ├── phase_unwrap_1d       # phase_unwrap_1d, torch_phase_unwrap_1d
 ├── custom_gru_v2         # custom_gru_v2, CustomGRU
+├── ricker_wavelet        # ricker_wavelet, torch_ricker_wavelet
 ├── roi_align_rotated     # roi_align_rotated, ROIAlignRotated, torch_roi_align_rotated
 ├── seismic_time_power_gain # seismic_time_power_gain, torch_seismic_time_power_gain
 ├── swap_align2nat        # swap_align2nat, SwapAlign2Nat, torch_swap_align2nat
@@ -568,6 +569,36 @@ Returns `(rfft_cos, rfft_sin, irfft_cos, irfft_sin)`, all `float32` with shape `
 
 ---
 
+## `oil_gas_ops_prospect.ricker_wavelet`
+
+### `ricker_wavelet`
+
+`ricker_wavelet(t: torch.Tensor, f: float, tc: float, amplitude: float=1.0) -> torch.Tensor`
+
+`t` (`float32 [N]`) → `wavelet` (`float32 [N]`)
+
+Evaluate the wavelet in the supplied time order. The center value is amplitude. Samples equidistant from tc have equal values.
+
+Supply a contiguous ND tensor with positive dimensions and finite values. Use seconds for t and tc and Hz for the positive frequency f. All scalars must be finite and abs(amplitude) ≤ 1e6.
+
+`OIL_GAS_OPS_RICKER_WAVELET_IMPL` defaults to `torch`. Set it to `ascendc` or `auto` to use the Ascend C extension on NPU inputs. Set `OIL_GAS_OPS_REQUIRE_ASCENDC_RICKER_WAVELET=1` to disallow fallback to PyTorch. The public API uses `autograd.Function.apply`. Backward computes the input gradient using PyTorch operations. [On-device results · Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/ricker_wavelet_precision_perf.md)
+
+```python
+import os
+import torch
+import torch_npu
+from oil_gas_ops_prospect.ricker_wavelet import ricker_wavelet
+
+os.environ["OIL_GAS_OPS_RICKER_WAVELET_IMPL"] = "ascendc"
+t = torch.tensor([-0.01, 0., 0.01]).to("npu:0")
+wavelet = ricker_wavelet(t, f=25.0, tc=0.0)
+print(wavelet.cpu())
+```
+
+[Build and test](../../tests/ascendc/ricker_wavelet/README.md) · [ACLNN](../../examples/aclnn/ricker_wavelet/)
+
+---
+
 ## `oil_gas_ops_prospect.complex_reciprocal`
 
 ### `complex_reciprocal`
@@ -946,6 +977,7 @@ Once the OPP `.run` package is installed, the CANN side uses the standard two-ph
 | `aclnnComplex64MulGrad` / `aclnnComplex64MulGradGetWorkspaceSize` | `Complex64MulGrad` | `gw, u, v → gu, gv` | all `complex64` / `ND`, identical shapes; `gu` and `gv` are independent outputs |
 | `aclnnPhaseUnwrap1d` / `aclnnPhaseUnwrap1dGetWorkspaceSize` | `PhaseUnwrap1d` | `phase → unwrapped` | `float32` / `ND` |
 | `aclnnFusedBiasSoftmax` / `aclnnFusedBiasSoftmaxGetWorkspaceSize` | `FusedBiasSoftmax` | `x, bias1, bias2 → y` | `bias1`/`bias2` may be `nullptr`; `y` may alias `x` |
+| `aclnnRickerWavelet` / `aclnnRickerWaveletGetWorkspaceSize` | `RickerWavelet` | `t, f_bits, tc_bits, amplitude_bits → wavelet` | `float32` / `ND` The binding preserves the double bit pattern of each scalar in an int64. |
 | `aclnnFusedSoftmaxGrad` / `aclnnFusedSoftmaxGradGetWorkspaceSize` | `FusedSoftmaxGrad` | `probs, gradOutput, values → out` | `out` may alias `probs` |
 | `aclnnSeismicTimePowerGain` / `aclnnSeismicTimePowerGainGetWorkspaceSize` | `SeismicTimePowerGain` | `x, t0_bits, dt_bits, p_bits → y` | `float32` / `ND` The binding preserves the double bit pattern of each scalar in an int64. |
 | `aclnnConv3dGeluCustom` / `aclnnConv3dGeluCustomGetWorkspaceSize` | `Conv3DGelu` | `x, weight, bias, stride, padding, dilation, groups → y` | inputs and output are `float32` / `NCDHW`; `bias` may be empty |
@@ -984,6 +1016,8 @@ Custom environment variables all use the `OIL_GAS_OPS_` prefix.
 | `OIL_GAS_OPS_PHASE_UNWRAP_1D_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `phase_unwrap_1d` |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_PHASE_UNWRAP_1D` | `0` / `1` | `0` | `phase_unwrap_1d` requires the Ascend C path |
 | `OIL_GAS_OPS_FUSED_BIAS_SOFTMAX_IMPL` | `torch` / `ascendc` / `auto` | `torch` | implementation selection for `fused_bias_softmax` / `fused_bias_softmax_` / `fused_softmax_grad` / `fused_softmax_grad_` / `attention_core` |
+| `OIL_GAS_OPS_RICKER_WAVELET_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `ricker_wavelet` |
+| `OIL_GAS_OPS_REQUIRE_ASCENDC_RICKER_WAVELET` | `0` / `1` | `0` | `ricker_wavelet` requires the Ascend C path |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_FUSED_BIAS_SOFTMAX` | `0` / `1` | `0` | set to `1` to forbid the PyTorch fallback and raise on an AscendC failure |
 | `OIL_GAS_OPS_SEISMIC_TIME_POWER_GAIN_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `seismic_time_power_gain` |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_SEISMIC_TIME_POWER_GAIN` | `0` / `1` | `0` | `seismic_time_power_gain` requires the Ascend C path |
