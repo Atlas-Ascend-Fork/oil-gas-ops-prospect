@@ -91,6 +91,11 @@
       "run": "tests/st/aclnnSwapAlign2Nat/run.sh"
     },
     {
+      "op": "trace_linear_detrend",
+      "name": "aclnnTraceLinearDetrend",
+      "run": "tests/st/aclnnTraceLinearDetrend/run.sh"
+    },
+    {
       "op": "swap_align2nat_grad",
       "name": "aclnnSwapAlign2NatGrad",
       "run": "tests/st/aclnnSwapAlign2NatGrad/run.sh"
@@ -173,6 +178,10 @@
     {
       "op": "interpolate",
       "script": "tests/triton/interpolate/verify_interpolate.py"
+    },
+    {
+      "op": "trace_linear_detrend",
+      "script": "tests/ascendc/trace_linear_detrend/test_trace_linear_detrend.py"
     },
     {
       "op": "spectral_mlp",
@@ -267,6 +276,10 @@
     {
       "op": "roi_align_rotated_grad",
       "run": "examples/aclnn/roi_align_rotated_grad/run.sh"
+    },
+    {
+      "op": "trace_linear_detrend",
+      "run": "examples/aclnn/trace_linear_detrend/run.sh"
     },
     {
       "op": "swap_align2nat",

@@ -25,6 +25,7 @@ This repository provides AscendC/CANN OPP, Triton-Ascend and Composite-Torch (pu
 | `Conv3DGeluGrad` | AscendC | `aclnnConv3dGeluGrad` (called by `conv3d_gelu` autograd) | [`ascendc/operators/conv3d_gelu_grad/`](../../ascendc/operators/conv3d_gelu_grad/) | recompute conv3d, then GELU backward, then conv3d backward | `float32` / `NCDHW` | Ascend 910B |
 | `TraceAgcRms` | AscendC | `aclnnTraceAgcRms` / `trace_agc_rms` | [`ascendc/operators/trace_agc_rms/`](../../ascendc/operators/trace_agc_rms/) | RMS automatic gain control | `float32` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/trace_agc_rms_precision_perf.md) |
 | `CustomGRUV2` | AscendC | `aclnnCustomGRUV2` / `custom_gru_v2` | [`ascendc/operators/custom_gru_v2/`](../../ascendc/operators/custom_gru_v2/) | single-layer fused GRU kernel (gate order [r; z; n] matches PyTorch nn.GRU, tanh uses the 2·sigmoid(2x)−1 stable form), unidirectional/bidirectional, backward handled by Python autograd | `float32` / `ND` | Ascend 910B |
+| `TraceLinearDetrend` | AscendC | `aclnnTraceLinearDetrend` / `trace_linear_detrend` | [`ascendc/operators/trace_linear_detrend/`](../../ascendc/operators/trace_linear_detrend/) | Linear detrending | `float32` / `ND` | [Ascend 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/trace_linear_detrend_precision_perf.md) |
 | `ROIAlignRotated` | AscendC | `aclnnROIAlignRotated` / `roi_align_rotated` | [`ascendc/operators/roi_align_rotated/`](../../ascendc/operators/roi_align_rotated/) | rotated ROIAlign: `input[N,C,H,W] + rois[K,6] -> out[K,C,PH,PW]` | `float32` / `ND` | Ascend 910B |
 | `TraceZeroCrossingRate` | AscendC | `aclnnTraceZeroCrossingRate` / `trace_zero_crossing_rate` | [`ascendc/operators/trace_zero_crossing_rate/`](../../ascendc/operators/trace_zero_crossing_rate/) | Zero-crossing rate | `float32` / `ND` | [Ascend 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/trace_zero_crossing_rate_precision_perf.md) |
 | `ROIAlignRotatedGrad` | AscendC | `aclnnROIAlignRotatedGrad` (backward driven by `roi_align_rotated` autograd) | [`ascendc/operators/roi_align_rotated_grad/`](../../ascendc/operators/roi_align_rotated_grad/) | backward of `ROIAlignRotated` | `float32` / `ND` | Ascend 910B |
@@ -492,6 +493,20 @@ clamp \(y/x<0\) to 0; clamp the low index to \(H-1/W-1\).
 - AIV-only; output split into 64B slabs, max 16KB per slab.
 - Precision: fp32 `max_abs <= 1e-5`; the independent golden is detectron2 `ROIAlignRotated_cpu.cpp`.
 - Tests: [`tests/ascendc/roi_align_rotated/`](../../tests/ascendc/roi_align_rotated/), [`tests/st/aclnnROIAlignRotated/`](../../tests/st/aclnnROIAlignRotated/).
+
+---
+
+### TraceLinearDetrend
+
+Linear detrending
+
+`x` (`float32 [B, T]`) → `residual` (`float32 [B, T]`)
+
+`c[i] = i − (T−1)/2, m = Σ(c[i] × x[i]) / Σ(c[i]²), residual[i] = x[i] − mean(x) − m × c[i]  (T > 2)`
+
+Fit a line by least squares to each trace using centered sample indices. Return zero residuals for one or two samples.
+
+Supply a contiguous ND tensor with positive dimensions and finite values. Input magnitudes must be at most 1e4.
 
 ---
 

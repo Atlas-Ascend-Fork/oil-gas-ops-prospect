@@ -25,6 +25,7 @@
 | `Conv3DGeluGrad` | AscendC | `aclnnConv3dGeluGrad`（由 `conv3d_gelu` 的反向调用） | [`ascendc/operators/conv3d_gelu_grad/`](../../ascendc/operators/conv3d_gelu_grad/) | `dz = dy * gelu'(z)`。反向先重算 conv3d，再调本算子，再做 conv3d 反向 | `float32` / `ND` | Ascend 910B |
 | `TraceAgcRms` | AscendC | `aclnnTraceAgcRms` / `trace_agc_rms` | [`ascendc/operators/trace_agc_rms/`](../../ascendc/operators/trace_agc_rms/) | 地震道局部均方根自动增益控制 | `float32` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/trace_agc_rms_precision_perf.md) |
 | `CustomGRUV2` | AscendC | `aclnnCustomGRUV2` / `custom_gru_v2` | [`ascendc/operators/custom_gru_v2/`](../../ascendc/operators/custom_gru_v2/) | 单层 GRU 融合 kernel（gate 行序 [r; z; n] 与 PyTorch nn.GRU 一致，tanh 用 2·sigmoid(2x)−1 稳定形式），单向/双向，反向由 Python autograd 承担 | `float32` / `ND` | Ascend 910B |
+| `TraceLinearDetrend` | AscendC | `aclnnTraceLinearDetrend` / `trace_linear_detrend` | [`ascendc/operators/trace_linear_detrend/`](../../ascendc/operators/trace_linear_detrend/) | 地震道线性去趋势 | `float32` / `ND` | [Ascend 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/trace_linear_detrend_precision_perf.md) |
 | `ROIAlignRotated` | AscendC | `aclnnROIAlignRotated` / `roi_align_rotated` | [`ascendc/operators/roi_align_rotated/`](../../ascendc/operators/roi_align_rotated/) | 旋转 ROIAlign：`input[N,C,H,W] + rois[K,6] -> out[K,C,PH,PW]` | `float32` / `ND` | Ascend 910B |
 | `TraceZeroCrossingRate` | AscendC | `aclnnTraceZeroCrossingRate` / `trace_zero_crossing_rate` | [`ascendc/operators/trace_zero_crossing_rate/`](../../ascendc/operators/trace_zero_crossing_rate/) | 地震道过零率计算 | `float32` / `ND` | [Ascend 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/trace_zero_crossing_rate_precision_perf.md) |
 | `ROIAlignRotatedGrad` | AscendC | `aclnnROIAlignRotatedGrad`（反向由 `roi_align_rotated` 的 autograd 调用） | [`ascendc/operators/roi_align_rotated_grad/`](../../ascendc/operators/roi_align_rotated_grad/) | `ROIAlignRotated` 的反向 | `float32` / `ND` | Ascend 910B |
@@ -491,6 +492,20 @@ x &= y_y\sin\theta + x_x\cos\theta + c_x
 - AIV-only；输出按 64B slab 切分，单 slab 最大 16KB。
 - 精度验收：fp32 `max_abs ≤ 1e-5`；独立 golden 为 detectron2 `ROIAlignRotated_cpu.cpp`。
 - 测试：[`tests/ascendc/roi_align_rotated/`](../../tests/ascendc/roi_align_rotated/)、[`tests/st/aclnnROIAlignRotated/`](../../tests/st/aclnnROIAlignRotated/)。
+
+---
+
+### TraceLinearDetrend
+
+[地震道线性去趋势](../../docs/experiment/design/trace_linear_detrend/trace_linear_detrend算子设计文档.md)
+
+`x` (`float32 [B, T]`) → `residual` (`float32 [B, T]`)
+
+`c[i] = i − (T−1)/2, m = Σ(c[i] × x[i]) / Σ(c[i]²), residual[i] = x[i] − mean(x) − m × c[i]  (T > 2)`
+
+沿时间轴以中心化采样下标做最小二乘拟合。每道独立求均值和斜率，避免不同地震道之间相互影响。只有一个或两个采样点时残差为零。
+
+输入为连续 ND 张量，各维均为正，元素须有限。输入绝对值不超过 1e4。
 
 ---
 

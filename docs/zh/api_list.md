@@ -23,6 +23,7 @@ oil_gas_ops_prospect
 ├── real_fft              # real_rfft, real_irfft, real_rfft2, real_irfft2, make_basis
 ├── trace_agc_rms         # trace_agc_rms, torch_trace_agc_rms
 ├── complex_reciprocal   # complex_reciprocal（z 或 xr, xi 两种形式）
+├── trace_linear_detrend  # trace_linear_detrend, torch_trace_linear_detrend
 ├── complex_exp          # complex_exp
 ├── trace_zero_crossing_rate # trace_zero_crossing_rate, torch_trace_zero_crossing_rate
 ├── interpolate           # interpolate, bilinear, trilinear
@@ -822,6 +823,36 @@ def spectral_mlp(
 
 ---
 
+## `oil_gas_ops_prospect.trace_linear_detrend`
+
+### `trace_linear_detrend`
+
+`trace_linear_detrend(x: torch.Tensor) -> torch.Tensor`
+
+`x` (`float32 [B, T]`) → `residual` (`float32 [B, T]`)
+
+沿时间轴以中心化采样下标做最小二乘拟合。每道独立求均值和斜率，避免不同地震道之间相互影响。只有一个或两个采样点时残差为零。
+
+输入为连续 ND 张量，各维均为正，元素须有限。输入绝对值不超过 1e4。
+
+`OIL_GAS_OPS_TRACE_LINEAR_DETREND_IMPL` 默认为 `torch`。设为 `ascendc` 或 `auto` 后，NPU 张量使用 Ascend C 扩展。再设 `OIL_GAS_OPS_REQUIRE_ASCENDC_TRACE_LINEAR_DETREND=1` 会拒绝回退到 PyTorch。公开接口通过 `autograd.Function.apply` 调用。NPU 端使用 C++ 的 `torch::autograd::Function::apply`。线性去趋势是正交投影，反向复用同一 Ascend C 算子。 [上板结果 · Ascend 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/trace_linear_detrend_precision_perf.md)
+
+```python
+import os
+import torch
+import torch_npu
+from oil_gas_ops_prospect.trace_linear_detrend import trace_linear_detrend
+
+os.environ["OIL_GAS_OPS_TRACE_LINEAR_DETREND_IMPL"] = "ascendc"
+x = torch.tensor([[1., 3., 5., 7.]]).to("npu:0")
+residual = trace_linear_detrend(x)
+print(residual.cpu())
+```
+
+[编译和验证](../../tests/ascendc/trace_linear_detrend/README.md) · [ACLNN](../../examples/aclnn/trace_linear_detrend/)
+
+---
+
 ## `oil_gas_ops_prospect.conv3d_custom`
 
 ### `Conv3d`
@@ -1046,6 +1077,7 @@ TensorMask `SwapAlign2Nat`。`x [N,C,H,W]` 且 `C` 为完全平方数；返回
 | `aclnnConv3dGeluGrad` / `aclnnConv3dGeluGradGetWorkspaceSize` | `Conv3DGeluGrad` | `dy, x, weight, bias → dx, dW, db` | 先重算 conv3d，再 GELU 反向，再 conv3d 反向 |
 | `aclnnTraceAgcRms` / `aclnnTraceAgcRmsGetWorkspaceSize` | `TraceAgcRms` | `x, window, epsilon → y` | `float32` / `ND` |
 | `aclnnROIAlignRotated` / `aclnnROIAlignRotatedGetWorkspaceSize` | `ROIAlignRotated` | `input, rois, spatial_scale, pooled_height, pooled_width, sampling_ratio → out` | 输出 `[K,C,PH,PW]` |
+| `aclnnTraceLinearDetrend` / `aclnnTraceLinearDetrendGetWorkspaceSize` | `TraceLinearDetrend` | `x → residual` | `float32` / `ND` |
 | `aclnnROIAlignRotatedGrad` / `aclnnROIAlignRotatedGradGetWorkspaceSize` | `ROIAlignRotatedGrad` | `grad_output, rois, spatial_scale, pooled_height, pooled_width, sampling_ratio, N, C, H, W → grad_input` | 输出 `[N,C,H,W]` |
 | `aclnnTraceZeroCrossingRate` / `aclnnTraceZeroCrossingRateGetWorkspaceSize` | `TraceZeroCrossingRate` | `x → rate` | `float32` / `ND` |
 | `aclnnSwapAlign2Nat` / `aclnnSwapAlign2NatGetWorkspaceSize` | `SwapAlign2Nat` | `x, lambda_val, pad_val → y` | 输出 `[N,V'U',H',W']` |
@@ -1090,6 +1122,8 @@ Triton 算子没有 aclnn 入口。
 | `OIL_GAS_OPS_TRACE_AGC_RMS_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `trace_agc_rms` |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_TRACE_AGC_RMS` | `0` / `1` | `0` | `trace_agc_rms` 强制使用 Ascend C |
 | `OIL_GAS_OPS_ROI_ALIGN_ROTATED_IMPL` | `torch` / `ascendc` / `auto` | `auto` | `roi_align_rotated` 的实现选择 |
+| `OIL_GAS_OPS_TRACE_LINEAR_DETREND_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `trace_linear_detrend` |
+| `OIL_GAS_OPS_REQUIRE_ASCENDC_TRACE_LINEAR_DETREND` | `0` / `1` | `0` | `trace_linear_detrend` 强制使用 Ascend C |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_ROI_ALIGN_ROTATED` | `0` / `1` | `0` | 置 `1` 时禁止回退到 PyTorch |
 | `OIL_GAS_OPS_TRACE_ZERO_CROSSING_RATE_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `trace_zero_crossing_rate` |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_TRACE_ZERO_CROSSING_RATE` | `0` / `1` | `0` | `trace_zero_crossing_rate` 强制使用 Ascend C |
