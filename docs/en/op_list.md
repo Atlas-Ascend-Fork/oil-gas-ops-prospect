@@ -16,6 +16,7 @@ This repository provides AscendC/CANN OPP, Triton-Ascend and Composite-Torch (pu
 | `Complex64MulGrad` | AscendC | `aclnnComplex64MulGrad` (the backward is driven by the autograd of `complex64_mul`) | [`ascendc/operators/complex64_mul_grad/`](../../ascendc/operators/complex64_mul_grad/) | backward of `Complex64Mul` | `complex64` / `ND` | Ascend 910B |
 | `FusedBiasSoftmax` | AscendC | `aclnnFusedBiasSoftmax` / `fused_bias_softmax` / `fused_bias_softmax_` | [`ascendc/operators/fused_bias_softmax/`](../../ascendc/operators/fused_bias_softmax/) | `softmax(x + bias1 + bias2, -1)`; Python APIs provide out-of-place and in-place forms | `fp32` / `fp16` / `bf16` / `ND` | Ascend 910B |
 | `FusedSoftmaxGrad` | AscendC | `aclnnFusedSoftmaxGrad` / `fused_softmax_grad` / `fused_softmax_grad_` | [`ascendc/operators/fused_softmax_grad/`](../../ascendc/operators/fused_softmax_grad/) | attention softmax JVP; Python APIs provide out-of-place and in-place forms | `fp32` / `fp16` / `bf16` / `ND` | Ascend 910B |
+| `SeismicTimePowerGain` | AscendC | `aclnnSeismicTimePowerGain` / `seismic_time_power_gain` | [`ascendc/operators/seismic_time_power_gain/`](../../ascendc/operators/seismic_time_power_gain/) | Seismic time-power gain | `float32` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/seismic_time_power_gain_precision_perf.md) |
 | `Conv3DGelu` | AscendC | `aclnnConv3dGeluCustom` / `conv3d_gelu` | [`ascendc/operators/conv3d_gelu/`](../../ascendc/operators/conv3d_gelu/) | `gelu_tanh(conv3d(x, weight, bias))` | `float32` / `NCDHW` | Ascend 910B |
 | `Conv3DGeluGrad` | AscendC | `aclnnConv3dGeluGrad` (called by `conv3d_gelu` autograd) | [`ascendc/operators/conv3d_gelu_grad/`](../../ascendc/operators/conv3d_gelu_grad/) | recompute conv3d, then GELU backward, then conv3d backward | `float32` / `NCDHW` | Ascend 910B |
 | `CustomGRUV2` | AscendC | `aclnnCustomGRUV2` / `custom_gru_v2` | [`ascendc/operators/custom_gru_v2/`](../../ascendc/operators/custom_gru_v2/) | single-layer fused GRU kernel (gate order [r; z; n] matches PyTorch nn.GRU, tanh uses the 2·sigmoid(2x)−1 stable form), unidirectional/bidirectional, backward handled by Python autograd | `float32` / `ND` | Ascend 910B |
@@ -290,6 +291,20 @@ The Python `fused_softmax_grad` API is always out of place and accepts non-conti
 - Precision acceptance shares the directory with the forward: fp32 `max_diff ≤ 1e-5`; bf16 `atol=2e-2, rtol=4e-3`. On the MIX path the half-`g` quantization error is amplified by `rowsum(P⊙g)` proportionally to \(\sum P^2\), so production inputs are expected to be softmax distributions.
 
 `attention_core(q, k, v, bias1, bias2)` is a composed wrapper over the two operators above following the semantics of openfold `AttentionCoreFunction.apply`; it is not a standalone OPP operator. For its mathematical definition see the [API List](api_list.md#attention_core).
+
+### SeismicTimePowerGain
+
+Seismic time-power gain
+
+`x` (`float32 [B, T]`) → `y` (`float32 [B, T]`)
+
+`y[b,i] = x[b,i] × (t0 + i × dt)^p, i = 0…T−1`
+
+Apply the same gain to all traces at a given sample index. Negative exponents are allowed. A zero exponent leaves the data unchanged.
+
+Supply a contiguous ND tensor with positive dimensions and finite values. Input magnitudes must be at most 1e6. Use t0 > 0 and dt ≥ 0 in seconds. All scalars and both endpoint times t must be finite, with abs(p × ln(t)) ≤ 40 at both ends.
+
+---
 
 ### Conv3DGelu
 

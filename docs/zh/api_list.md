@@ -14,6 +14,7 @@ oil_gas_ops_prospect
 ├── conv3d_gelu           # conv3d_gelu
 ├── custom_gru_v2         # custom_gru_v2, CustomGRU
 ├── roi_align_rotated     # roi_align_rotated, ROIAlignRotated, torch_roi_align_rotated
+├── seismic_time_power_gain # seismic_time_power_gain, torch_seismic_time_power_gain
 ├── swap_align2nat        # swap_align2nat, SwapAlign2Nat, torch_swap_align2nat
 ├── real_fft              # real_rfft, real_irfft, real_rfft2, real_irfft2, make_basis
 ├── complex_reciprocal   # complex_reciprocal（z 或 xr, xi 两种形式）
@@ -504,6 +505,36 @@ complex64 倒数，按输入形式自动分发：
 
 ---
 
+## `oil_gas_ops_prospect.seismic_time_power_gain`
+
+### `seismic_time_power_gain`
+
+`seismic_time_power_gain(x: torch.Tensor, t0: float, dt: float, p: float) -> torch.Tensor`
+
+`x` (`float32 [B, T]`) → `y` (`float32 [B, T]`)
+
+采样下标 `i` 从 0 开始，增益为 `(t0 + i × dt)^p`。起始时间为正，采样间隔非负。支持负指数，`p=0` 时保留原值，`dt=0` 时整道使用固定增益。
+
+输入为连续 ND 张量，各维均为正，元素须有限。输入绝对值不超过 1e6。`t0 > 0`、`dt ≥ 0`，单位为秒。标量均须有限，首末时间点 `t` 均须有限且满足 `abs(p × ln(t)) ≤ 40`。
+
+`OIL_GAS_OPS_SEISMIC_TIME_POWER_GAIN_IMPL` 默认为 `torch`。设为 `ascendc` 或 `auto` 后，NPU 张量使用 Ascend C 扩展。再设 `OIL_GAS_OPS_REQUIRE_ASCENDC_SEISMIC_TIME_POWER_GAIN=1` 会拒绝回退到 PyTorch。公开接口通过 `autograd.Function.apply` 调用。反向用 PyTorch 表达式计算输入梯度。 [上板结果 · Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/seismic_time_power_gain_precision_perf.md)
+
+```python
+import os
+import torch
+import torch_npu
+from oil_gas_ops_prospect.seismic_time_power_gain import seismic_time_power_gain
+
+os.environ["OIL_GAS_OPS_SEISMIC_TIME_POWER_GAIN_IMPL"] = "ascendc"
+x = torch.ones(2, 4).to("npu:0")
+y = seismic_time_power_gain(x, t0=1.0, dt=0.25, p=2.0)
+print(y.cpu())
+```
+
+[编译和验证](../../tests/ascendc/seismic_time_power_gain/README.md) · [ACLNN](../../examples/aclnn/seismic_time_power_gain/)
+
+---
+
 ## `oil_gas_ops_prospect.complex_exp`
 
 ### `complex_exp`
@@ -820,6 +851,7 @@ TensorMask `SwapAlign2Nat`。`x [N,C,H,W]` 且 `C` 为完全平方数；返回
 | `aclnnComplex64MulGrad` / `aclnnComplex64MulGradGetWorkspaceSize` | `Complex64MulGrad` | `gw, u, v → gu, gv` | 全部 `complex64` / `ND`，同 shape；`gu`、`gv` 为两个独立输出 |
 | `aclnnFusedBiasSoftmax` / `aclnnFusedBiasSoftmaxGetWorkspaceSize` | `FusedBiasSoftmax` | `x, bias1, bias2 → y` | `bias1`/`bias2` 可为 `nullptr`；`y` 可与 `x` 别名 |
 | `aclnnFusedSoftmaxGrad` / `aclnnFusedSoftmaxGradGetWorkspaceSize` | `FusedSoftmaxGrad` | `probs, gradOutput, values → out` | `out` 可与 `probs` 别名 |
+| `aclnnSeismicTimePowerGain` / `aclnnSeismicTimePowerGainGetWorkspaceSize` | `SeismicTimePowerGain` | `x, t0_bits, dt_bits, p_bits → y` | `float32` / `ND` 绑定将浮点属性的 double 位模式原样传入 int64。 |
 | `aclnnConv3dGeluCustom` / `aclnnConv3dGeluCustomGetWorkspaceSize` | `Conv3DGelu` | `x, weight, bias, stride, padding, dilation, groups → y` | 输入输出为 `float32` / `NCDHW`；`bias` 可为空 |
 | `aclnnConv3dGeluGrad` / `aclnnConv3dGeluGradGetWorkspaceSize` | `Conv3DGeluGrad` | `dy, x, weight, bias → dx, dW, db` | 先重算 conv3d，再 GELU 反向，再 conv3d 反向 |
 | `aclnnROIAlignRotated` / `aclnnROIAlignRotatedGetWorkspaceSize` | `ROIAlignRotated` | `input, rois, spatial_scale, pooled_height, pooled_width, sampling_ratio → out` | 输出 `[K,C,PH,PW]` |
@@ -851,6 +883,8 @@ Triton 算子没有 aclnn 入口。
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_COMPLEX64_MUL` | `0` / `1` | `0` | 置 `1` 时禁止回退到 PyTorch，AscendC 调用失败直接抛异常 |
 | `OIL_GAS_OPS_FUSED_BIAS_SOFTMAX_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `fused_bias_softmax` / `fused_bias_softmax_` / `fused_softmax_grad` / `fused_softmax_grad_` / `attention_core` 的实现选择 |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_FUSED_BIAS_SOFTMAX` | `0` / `1` | `0` | 置 `1` 时禁止回退到 PyTorch，AscendC 调用失败直接抛异常 |
+| `OIL_GAS_OPS_SEISMIC_TIME_POWER_GAIN_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `seismic_time_power_gain` |
+| `OIL_GAS_OPS_REQUIRE_ASCENDC_SEISMIC_TIME_POWER_GAIN` | `0` / `1` | `0` | `seismic_time_power_gain` 强制使用 Ascend C |
 | `OIL_GAS_OPS_CONV3D_GELU_IMPL` | `torch` / `ascendc` / `auto` | `auto` | `conv3d_gelu` 的实现选择。`auto` 在 NPU 上走融合算子 |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_CONV3D_GELU` | `0` / `1` | `0` | 置 `1` 时禁止回退到 PyTorch |
 | `OIL_GAS_OPS_ROI_ALIGN_ROTATED_IMPL` | `torch` / `ascendc` / `auto` | `auto` | `roi_align_rotated` 的实现选择 |

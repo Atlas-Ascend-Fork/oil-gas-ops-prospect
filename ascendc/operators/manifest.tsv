@@ -9,6 +9,7 @@ fused_bias_softmax	FusedBiasSoftmax	fused_bias_softmax.cpp	a2
 fused_softmax_grad	FusedSoftmaxGrad	fused_softmax_grad.cpp	a2
 conv3d_gelu	Conv3DGelu	conv3d_gelu.cpp	a2
 conv3d_gelu_grad	Conv3DGeluGrad	conv3d_gelu_grad.cpp	a2
+seismic_time_power_gain	SeismicTimePowerGain	seismic_time_power_gain.cpp	a2,a3
 custom_gru_v2	CustomGRUV2	custom_gruv2.cpp	a2
 roi_align_rotated	ROIAlignRotated	roi_align_rotated.cpp	a2
 roi_align_rotated_grad	ROIAlignRotatedGrad	roi_align_rotated_grad.cpp	a2

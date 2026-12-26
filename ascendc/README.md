@@ -211,6 +211,7 @@ CANN 内部框架头（`op_host/tiling_base.h`、`op_host/tiling_templates_regis
 | `fused_softmax_grad` | `FusedSoftmaxGrad` | `aclnnFusedSoftmaxGrad` | `oil_gas_ops_prospect.fused_bias_softmax.fused_softmax_grad` | 注意力 softmax JVP；底层 aclnn 可原地覆写传入扩展的连续 `probs` |
 | `conv3d_gelu` | `Conv3DGelu` | `aclnnConv3dGeluCustom` | `oil_gas_ops_prospect.conv3d_gelu.conv3d_gelu` | conv3d + tanh GELU，cube+vector，省掉中间激活 |
 | `conv3d_gelu_grad` | `Conv3DGeluGrad` | `aclnnConv3dGeluGrad` | 由 `conv3d_gelu` 的 autograd 调用 | 重算 conv3d，再 GELU 反向，再 conv3d 反向 |
+| `seismic_time_power_gain` | `SeismicTimePowerGain` | `aclnnSeismicTimePowerGain` | `oil_gas_ops_prospect.seismic_time_power_gain.seismic_time_power_gain` | [地震道时间幂增益](operators/seismic_time_power_gain/README.md)（[Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../tests/reports/seismic_time_power_gain_precision_perf.md)） |
 | `custom_gru_v2` | `CustomGRUV2` | `aclnnCustomGRUV2` | `oil_gas_ops_prospect.custom_gru_v2.custom_gru_v2` | 自研 GRU fused kernel，单向/双向 |
 | `roi_align_rotated` | `ROIAlignRotated` | `aclnnROIAlignRotated` | `oil_gas_ops_prospect.roi_align_rotated.roi_align_rotated` | 旋转 ROIAlign（AIV-only，64B slab） |
 | `roi_align_rotated_grad` | `ROIAlignRotatedGrad` | `aclnnROIAlignRotatedGrad` | 由 `roi_align_rotated` 的 autograd 调用 | 上者的反向（AIV-only） |

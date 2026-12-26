@@ -46,6 +46,11 @@
       "run": "tests/st/aclnnConv3dGeluCustom/run.sh"
     },
     {
+      "op": "seismic_time_power_gain",
+      "name": "aclnnSeismicTimePowerGain",
+      "run": "tests/st/aclnnSeismicTimePowerGain/run.sh"
+    },
+    {
       "op": "roi_align_rotated",
       "name": "aclnnROIAlignRotated",
       "run": "tests/st/aclnnROIAlignRotated/run.sh"
@@ -102,6 +107,10 @@
     {
       "op": "complex_index_select",
       "script": "tests/composite/complex_index_select/verify_complex_index_select.py"
+    },
+    {
+      "op": "seismic_time_power_gain",
+      "script": "tests/ascendc/seismic_time_power_gain/test_seismic_time_power_gain.py"
     },
     {
       "op": "complex_reciprocal",
@@ -168,6 +177,10 @@
     {
       "op": "conv3d_gelu",
       "run": "examples/aclnn/conv3d_gelu/run.sh"
+    },
+    {
+      "op": "seismic_time_power_gain",
+      "run": "examples/aclnn/seismic_time_power_gain/run.sh"
     },
     {
       "op": "custom_gru_v2",
