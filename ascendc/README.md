@@ -203,6 +203,7 @@ CANN 内部框架头（`op_host/tiling_base.h`、`op_host/tiling_templates_regis
 
 | 目录名 | OpType | aclnn 接口 | Python | 说明 |
 |--------|--------|-----------|--------|------|
+| `full_weighting_restrict3d` | `FullWeightingRestrict3d` | `aclnnFullWeightingRestrict3d` | `oil_gas_ops_prospect.full_weighting_restrict3d.full_weighting_restrict3d` | [三维网格全加权限制](operators/full_weighting_restrict3d/README.md)（[Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../tests/reports/full_weighting_restrict3d_precision_perf.md)） |
 | `complex_mul` | `ComplexMul` | `aclnnComplexMul` | `oil_gas_ops_prospect.complex_mul.complex_mul` | 四路 float 复数逐点乘（AIV-only） |
 | `haar_dwt1d` | `HaarDwt1d` | `aclnnHaarDwt1d` | `oil_gas_ops_prospect.haar_dwt1d.haar_dwt1d` | [一维 Haar 小波分解](operators/haar_dwt1d/README.md)（[Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../tests/reports/haar_dwt1d_precision_perf.md)） |
 | `complex_mul_grad` | `ComplexMulGrad` | `aclnnComplexMulGrad` | 由 `complex_mul` 的 autograd 调用 | 上者的反向（AIV-only） |

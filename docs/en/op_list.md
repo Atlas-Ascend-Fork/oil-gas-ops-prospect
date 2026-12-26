@@ -8,6 +8,7 @@ This repository provides AscendC/CANN OPP, Triton-Ascend and Composite-Torch (pu
 
 | Name / OpType | Backend | aclnn / Python | Source | Function | dtype / format | Supported SoC |
 |---------------|---------|----------------|--------|----------|----------------|---------------|
+| `FullWeightingRestrict3d` | AscendC | `aclnnFullWeightingRestrict3d` / `full_weighting_restrict3d` | [`ascendc/operators/full_weighting_restrict3d/`](../../ascendc/operators/full_weighting_restrict3d/) | 3D full-weighting restriction | `float32` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/full_weighting_restrict3d_precision_perf.md) |
 | `ComplexMul` | AscendC | `aclnnComplexMul` / `complex_mul` | [`ascendc/operators/complex_mul/`](../../ascendc/operators/complex_mul/) | complex element-wise multiply | `float32` / `ND` | Ascend 910B; Atlas A3 (`Ascend910_93`) |
 | `HaarDwt1d` | AscendC | `aclnnHaarDwt1d` / `haar_dwt1d` | [`ascendc/operators/haar_dwt1d/`](../../ascendc/operators/haar_dwt1d/) | Single-level Haar transform | `float32` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/haar_dwt1d_precision_perf.md) |
 | `ComplexMulGrad` | AscendC | `aclnnComplexMulGrad` (the backward is driven by the autograd of `complex_mul`) | [`ascendc/operators/complex_mul_grad/`](../../ascendc/operators/complex_mul_grad/) | backward of `ComplexMul` | `float32` / `ND` | Ascend 910B |
@@ -45,6 +46,20 @@ Naming conventions:
 ## AscendC Operators
 
 The deliverable is a CANN OPP `.run` operator package. Once installed it exposes `aclnn` APIs, and it is called from Python through `ascendc/pybind/`.
+
+### FullWeightingRestrict3d
+
+3D full-weighting restriction
+
+`fine` (`float32 [B, 2D, 2H, 2W]`) → `coarse` (`float32 [B, D, H, W]`)
+
+`coarse[i,j,k] = Σ(u,v,w = −1…1) h[u] h[v] h[w] fine[2i+u, 2j+v, 2k+w], h = [1, 2, 1] / 4`
+
+Center a 27-point periodic stencil on each even grid coordinate. The weights sum to one, so constant fields stay constant.
+
+Supply a contiguous ND tensor with positive dimensions and finite values. All spatial dimensions must be even. Input magnitudes must be at most 1e6.
+
+---
 
 ### ComplexMul
 

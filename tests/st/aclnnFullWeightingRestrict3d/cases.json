@@ -1,0 +1,25 @@
+{
+  "typed_reference": true,
+  "cases": [
+    {"name": "01_minimum_grid", "id": 1, "shape": [1, 2, 2, 2]},
+    {"name": "02_constant_grid", "id": 2, "shape": [2, 16, 16, 16]},
+    {"name": "03_interior_impulse", "id": 3, "shape": [1, 16, 16, 16]},
+    {"name": "04_periodic_corner_impulse", "id": 4, "shape": [1, 16, 16, 16]},
+    {"name": "05_non_cubic", "id": 5, "shape": [2, 6, 10, 14]},
+    {"name": "06_medium_grid", "id": 6, "shape": [1, 32, 32, 32]},
+    {"name": "07_alternating_sign", "id": 7, "shape": [1, 6, 8, 10]},
+    {"name": "08_legal_even_grid", "id": 8, "shape": [1, 4, 6, 8]},
+    {"name": "09_scale_dtype_mode_variant", "id": 9, "shape": [2, 10, 14, 18]},
+    {"name": "10_scale_dtype_mode_variant", "id": 10, "shape": [1, 16, 32, 48]},
+    {"name": "11_scale_dtype_mode_variant", "id": 11, "shape": [1, 32, 32, 64]},
+    {"name": "12_scale_dtype_mode_variant", "id": 12, "shape": [2, 32, 32, 32]},
+    {"name": "13_scale_dtype_mode_variant", "id": 13, "shape": [1, 48, 48, 48]},
+    {"name": "14_scale_dtype_mode_variant", "id": 14, "shape": [1, 64, 64, 64]},
+    {"name": "15_scale_dtype_mode_variant", "id": 15, "shape": [1, 80, 32, 32]},
+    {"name": "16_scale_dtype_mode_variant", "id": 16, "shape": [2, 48, 48, 48]},
+    {"name": "17_scale_dtype_mode_variant", "id": 17, "shape": [1, 64, 64, 128]},
+    {"name": "18_scale_dtype_mode_variant", "id": 18, "shape": [1, 96, 64, 64]},
+    {"name": "19_scale_dtype_mode_variant", "id": 19, "shape": [1, 80, 80, 80]},
+    {"name": "20_scale_dtype_mode_variant", "id": 20, "shape": [1, 100, 100, 100]}
+  ]
+}

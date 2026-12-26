@@ -6,6 +6,7 @@
 
 ```text
 oil_gas_ops_prospect
+├── full_weighting_restrict3d # full_weighting_restrict3d, torch_full_weighting_restrict3d
 ├── complex_mul           # complex_mul, torch_complex_mul, torch_complex_mul_grad
 ├── haar_dwt1d            # haar_dwt1d, torch_haar_dwt1d
 ├── complex64_mul         # complex64_mul, torch_complex64_mul, torch_complex64_mul_grad
@@ -25,6 +26,36 @@ oil_gas_ops_prospect
 ```
 
 数学定义、shape / dtype 约束与精度阈值见[算子列表](op_list.md)。
+
+---
+
+## `oil_gas_ops_prospect.full_weighting_restrict3d`
+
+### `full_weighting_restrict3d`
+
+`full_weighting_restrict3d(fine: torch.Tensor) -> torch.Tensor`
+
+`fine` (`float32 [B, 2D, 2H, 2W]`) → `coarse` (`float32 [B, D, H, W]`)
+
+以细网格的偶数坐标为中心，在三个空间轴上分别使用 `[1, 2, 1] / 4` 权重。27 个邻点按周期边界取值，因而常量场在粗化后保持不变。
+
+输入为连续 ND 张量，各维均为正，元素须有限。三个空间维均为偶数，输入绝对值不超过 1e6。
+
+`OIL_GAS_OPS_FULL_WEIGHTING_RESTRICT3D_IMPL` 默认为 `torch`。设为 `ascendc` 或 `auto` 后，NPU 张量使用 Ascend C 扩展。再设 `OIL_GAS_OPS_REQUIRE_ASCENDC_FULL_WEIGHTING_RESTRICT3D=1` 会拒绝回退到 PyTorch。公开接口通过 `autograd.Function.apply` 调用。反向用 PyTorch 表达式计算输入梯度。 [上板结果 · Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/full_weighting_restrict3d_precision_perf.md)
+
+```python
+import os
+import torch
+import torch_npu
+from oil_gas_ops_prospect.full_weighting_restrict3d import full_weighting_restrict3d
+
+os.environ["OIL_GAS_OPS_FULL_WEIGHTING_RESTRICT3D_IMPL"] = "ascendc"
+fine = torch.ones(1, 2, 4, 6).to("npu:0")
+coarse = full_weighting_restrict3d(fine)
+print(coarse.cpu())
+```
+
+[编译和验证](../../tests/ascendc/full_weighting_restrict3d/README.md) · [ACLNN](../../examples/aclnn/full_weighting_restrict3d/)
 
 ---
 
@@ -781,6 +812,7 @@ TensorMask `SwapAlign2Nat`。`x [N,C,H,W]` 且 `C` 为完全平方数；返回
 
 | 接口 | OpType | 张量（顺序） | 说明 |
 |------|--------|--------------|------|
+| `aclnnFullWeightingRestrict3d` / `aclnnFullWeightingRestrict3dGetWorkspaceSize` | `FullWeightingRestrict3d` | `fine → coarse` | `float32` / `ND` |
 | `aclnnComplexMul` / `aclnnComplexMulGetWorkspaceSize` | `ComplexMul` | `ur, ui, vr, vi → wr, wi` | 全部 `float32` / `ND`，同 shape |
 | `aclnnHaarDwt1d` / `aclnnHaarDwt1dGetWorkspaceSize` | `HaarDwt1d` | `x → a, d` | `float32` / `ND` |
 | `aclnnComplexMulGrad` / `aclnnComplexMulGradGetWorkspaceSize` | `ComplexMulGrad` | `gwr, gwi, ur, ui, vr, vi → gur, gui, gvr, gvi` | 全部 `float32` / `ND`，同 shape （仅 910B）|
@@ -809,6 +841,8 @@ Triton 算子没有 aclnn 入口。
 
 | 环境变量 | 取值 | 默认 | 说明 |
 |----------|------|------|------|
+| `OIL_GAS_OPS_FULL_WEIGHTING_RESTRICT3D_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `full_weighting_restrict3d` |
+| `OIL_GAS_OPS_REQUIRE_ASCENDC_FULL_WEIGHTING_RESTRICT3D` | `0` / `1` | `0` | `full_weighting_restrict3d` 强制使用 Ascend C |
 | `OIL_GAS_OPS_COMPLEX_MUL_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `complex_mul` 的实现选择 |
 | `OIL_GAS_OPS_HAAR_DWT1D_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `haar_dwt1d` |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_HAAR_DWT1D` | `0` / `1` | `0` | `haar_dwt1d` 强制使用 Ascend C |

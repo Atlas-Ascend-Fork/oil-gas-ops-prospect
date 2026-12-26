@@ -8,6 +8,7 @@
 
 | 名称 / OpType | 后端 | aclnn / Python | 源码 | 功能 | dtype / format | 支持 SoC |
 |---------------|------|----------------|------|------|----------------|----------|
+| `FullWeightingRestrict3d` | AscendC | `aclnnFullWeightingRestrict3d` / `full_weighting_restrict3d` | [`ascendc/operators/full_weighting_restrict3d/`](../../ascendc/operators/full_weighting_restrict3d/) | 三维网格全加权限制 | `float32` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/full_weighting_restrict3d_precision_perf.md) |
 | `ComplexMul` | AscendC | `aclnnComplexMul` / `complex_mul` | [`ascendc/operators/complex_mul/`](../../ascendc/operators/complex_mul/) | 复数逐点乘 | `float32` / `ND` | Ascend 910B；Atlas A3（`Ascend910_93`） |
 | `HaarDwt1d` | AscendC | `aclnnHaarDwt1d` / `haar_dwt1d` | [`ascendc/operators/haar_dwt1d/`](../../ascendc/operators/haar_dwt1d/) | 一维 Haar 小波分解 | `float32` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/haar_dwt1d_precision_perf.md) |
 | `ComplexMulGrad` | AscendC | `aclnnComplexMulGrad`（反向由 `complex_mul` 的 autograd 调用） | [`ascendc/operators/complex_mul_grad/`](../../ascendc/operators/complex_mul_grad/) | `ComplexMul` 的反向 | `float32` / `ND` | Ascend 910B |
@@ -45,6 +46,20 @@
 ## AscendC 算子
 
 交付物为 CANN OPP `.run` 算子包，安装后暴露 `aclnn` 接口，并通过 `ascendc/pybind/` 在 Python 侧调用。
+
+### FullWeightingRestrict3d
+
+[三维网格全加权限制](../../docs/experiment/design/full_weighting_restrict3d/full_weighting_restrict3d算子设计文档.md)
+
+`fine` (`float32 [B, 2D, 2H, 2W]`) → `coarse` (`float32 [B, D, H, W]`)
+
+`coarse[i,j,k] = Σ(u,v,w = −1…1) h[u] h[v] h[w] fine[2i+u, 2j+v, 2k+w], h = [1, 2, 1] / 4`
+
+以细网格的偶数坐标为中心，在三个空间轴上分别使用 `[1, 2, 1] / 4` 权重。27 个邻点按周期边界取值，因而常量场在粗化后保持不变。
+
+输入为连续 ND 张量，各维均为正，元素须有限。三个空间维均为偶数，输入绝对值不超过 1e6。
+
+---
 
 ### ComplexMul
 

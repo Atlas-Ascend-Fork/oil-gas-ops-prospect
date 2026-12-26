@@ -6,6 +6,11 @@
       "run": "tests/st/aclnnComplexMul/run.sh"
     },
     {
+      "op": "full_weighting_restrict3d",
+      "name": "aclnnFullWeightingRestrict3d",
+      "run": "tests/st/aclnnFullWeightingRestrict3d/run.sh"
+    },
+    {
       "op": "complex_mul_grad",
       "name": "aclnnComplexMulGrad",
       "run": "tests/st/aclnnComplexMulGrad/run.sh"
@@ -65,6 +70,10 @@
     {
       "op": "complex_mul",
       "script": "tests/ascendc/complex_mul/test_complex_mul_npu.py"
+    },
+    {
+      "op": "full_weighting_restrict3d",
+      "script": "tests/ascendc/full_weighting_restrict3d/test_full_weighting_restrict3d.py"
     },
     {
       "op": "complex64_mul",
@@ -127,6 +136,10 @@
     {
       "op": "complex_mul",
       "run": "examples/aclnn/complex_mul/run.sh"
+    },
+    {
+      "op": "full_weighting_restrict3d",
+      "run": "examples/aclnn/full_weighting_restrict3d/run.sh"
     },
     {
       "op": "complex_mul_grad",

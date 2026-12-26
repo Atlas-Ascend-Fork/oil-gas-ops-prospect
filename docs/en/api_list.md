@@ -6,6 +6,7 @@ All public APIs are exposed by the Python package `oil_gas_ops_prospect`. That d
 
 ```text
 oil_gas_ops_prospect
+├── full_weighting_restrict3d # full_weighting_restrict3d, torch_full_weighting_restrict3d
 ├── complex_mul           # complex_mul, torch_complex_mul, torch_complex_mul_grad
 ├── haar_dwt1d            # haar_dwt1d, torch_haar_dwt1d
 ├── complex64_mul         # complex64_mul, torch_complex64_mul, torch_complex64_mul_grad
@@ -25,6 +26,36 @@ oil_gas_ops_prospect
 ```
 
 For mathematical definitions, shape / dtype constraints and precision thresholds see the [Operator List](op_list.md).
+
+---
+
+## `oil_gas_ops_prospect.full_weighting_restrict3d`
+
+### `full_weighting_restrict3d`
+
+`full_weighting_restrict3d(fine: torch.Tensor) -> torch.Tensor`
+
+`fine` (`float32 [B, 2D, 2H, 2W]`) → `coarse` (`float32 [B, D, H, W]`)
+
+Center a 27-point periodic stencil on each even grid coordinate. The weights sum to one, so constant fields stay constant.
+
+Supply a contiguous ND tensor with positive dimensions and finite values. All spatial dimensions must be even. Input magnitudes must be at most 1e6.
+
+`OIL_GAS_OPS_FULL_WEIGHTING_RESTRICT3D_IMPL` defaults to `torch`. Set it to `ascendc` or `auto` to use the Ascend C extension on NPU inputs. Set `OIL_GAS_OPS_REQUIRE_ASCENDC_FULL_WEIGHTING_RESTRICT3D=1` to disallow fallback to PyTorch. The public API uses `autograd.Function.apply`. Backward computes the input gradient using PyTorch operations. [On-device results · Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/full_weighting_restrict3d_precision_perf.md)
+
+```python
+import os
+import torch
+import torch_npu
+from oil_gas_ops_prospect.full_weighting_restrict3d import full_weighting_restrict3d
+
+os.environ["OIL_GAS_OPS_FULL_WEIGHTING_RESTRICT3D_IMPL"] = "ascendc"
+fine = torch.ones(1, 2, 4, 6).to("npu:0")
+coarse = full_weighting_restrict3d(fine)
+print(coarse.cpu())
+```
+
+[Build and test](../../tests/ascendc/full_weighting_restrict3d/README.md) · [ACLNN](../../examples/aclnn/full_weighting_restrict3d/)
 
 ---
 
@@ -781,6 +812,7 @@ Once the OPP `.run` package is installed, the CANN side uses the standard two-ph
 
 | API | OpType | Tensors (in order) | Notes |
 |-----|--------|--------------------|-------|
+| `aclnnFullWeightingRestrict3d` / `aclnnFullWeightingRestrict3dGetWorkspaceSize` | `FullWeightingRestrict3d` | `fine → coarse` | `float32` / `ND` |
 | `aclnnComplexMul` / `aclnnComplexMulGetWorkspaceSize` | `ComplexMul` | `ur, ui, vr, vi → wr, wi` | all `float32` / `ND`, identical shapes |
 | `aclnnHaarDwt1d` / `aclnnHaarDwt1dGetWorkspaceSize` | `HaarDwt1d` | `x → a, d` | `float32` / `ND` |
 | `aclnnComplexMulGrad` / `aclnnComplexMulGradGetWorkspaceSize` | `ComplexMulGrad` | `gwr, gwi, ur, ui, vr, vi → gur, gui, gvr, gvi` | all `float32` / `ND`, identical shapes (910B only) |
@@ -809,6 +841,8 @@ Custom environment variables all use the `OIL_GAS_OPS_` prefix.
 
 | Environment Variable | Values | Default | Description |
 |----------------------|--------|---------|-------------|
+| `OIL_GAS_OPS_FULL_WEIGHTING_RESTRICT3D_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `full_weighting_restrict3d` |
+| `OIL_GAS_OPS_REQUIRE_ASCENDC_FULL_WEIGHTING_RESTRICT3D` | `0` / `1` | `0` | `full_weighting_restrict3d` requires the Ascend C path |
 | `OIL_GAS_OPS_COMPLEX_MUL_IMPL` | `torch` / `ascendc` / `auto` | `torch` | implementation selection for `complex_mul` |
 | `OIL_GAS_OPS_HAAR_DWT1D_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `haar_dwt1d` |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_HAAR_DWT1D` | `0` / `1` | `0` | `haar_dwt1d` requires the Ascend C path |

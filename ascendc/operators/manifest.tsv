@@ -1,6 +1,7 @@
 # 目录名	OpType(CANN)	kernel入口文件名	SOC families
 complex_mul	ComplexMul	complex_mul.cpp	a2,a3
 complex_mul_grad	ComplexMulGrad	complex_mul_grad.cpp	a2
+full_weighting_restrict3d	FullWeightingRestrict3d	full_weighting_restrict3d.cpp	a2,a3
 complex64_mul	Complex64Mul	complex64_mul.cpp	a2
 haar_dwt1d	HaarDwt1d	haar_dwt1d.cpp	a2,a3
 complex64_mul_grad	Complex64MulGrad	complex64_mul_grad.cpp	a2
