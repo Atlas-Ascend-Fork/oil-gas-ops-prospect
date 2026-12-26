@@ -22,6 +22,7 @@
 | `FusedSoftmaxGrad` | AscendC | `aclnnFusedSoftmaxGrad` / `fused_softmax_grad` / `fused_softmax_grad_` | [`ascendc/operators/fused_softmax_grad/`](../../ascendc/operators/fused_softmax_grad/) | 注意力 softmax JVP；Python API 有独立输出和原地两种形式 | `fp32` / `fp16` / `bf16` / `ND` | Ascend 910B |
 | `SeismicTimePowerGain` | AscendC | `aclnnSeismicTimePowerGain` / `seismic_time_power_gain` | [`ascendc/operators/seismic_time_power_gain/`](../../ascendc/operators/seismic_time_power_gain/) | 地震道时间幂增益 | `float32` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/seismic_time_power_gain_precision_perf.md) |
 | `Conv3DGelu` | AscendC | `aclnnConv3dGeluCustom` / `conv3d_gelu` | [`ascendc/operators/conv3d_gelu/`](../../ascendc/operators/conv3d_gelu/) | `gelu_tanh(conv3d(x, weight, bias))` | `float32` / `NCDHW` | Ascend 910B |
+| `SpectralWhiteningSmooth` | AscendC | `aclnnSpectralWhiteningSmooth` / `spectral_whitening_smooth` | [`ascendc/operators/spectral_whitening_smooth/`](../../ascendc/operators/spectral_whitening_smooth/) | 复数频谱平滑白化 | `complex64` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/spectral_whitening_smooth_precision_perf.md) |
 | `Conv3DGeluGrad` | AscendC | `aclnnConv3dGeluGrad`（由 `conv3d_gelu` 的反向调用） | [`ascendc/operators/conv3d_gelu_grad/`](../../ascendc/operators/conv3d_gelu_grad/) | `dz = dy * gelu'(z)`。反向先重算 conv3d，再调本算子，再做 conv3d 反向 | `float32` / `ND` | Ascend 910B |
 | `TraceAgcRms` | AscendC | `aclnnTraceAgcRms` / `trace_agc_rms` | [`ascendc/operators/trace_agc_rms/`](../../ascendc/operators/trace_agc_rms/) | 地震道局部均方根自动增益控制 | `float32` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/trace_agc_rms_precision_perf.md) |
 | `CustomGRUV2` | AscendC | `aclnnCustomGRUV2` / `custom_gru_v2` | [`ascendc/operators/custom_gru_v2/`](../../ascendc/operators/custom_gru_v2/) | 单层 GRU 融合 kernel（gate 行序 [r; z; n] 与 PyTorch nn.GRU 一致，tanh 用 2·sigmoid(2x)−1 稳定形式），单向/双向，反向由 Python autograd 承担 | `float32` / `ND` | Ascend 910B |
@@ -399,6 +400,20 @@ y = \text{gelu}_{\tanh}(\text{conv3d}(x, W, b))
 - 只支持 `float32`、`groups=1`。`groups` 不是 1，或 `stride` / `padding` / `dilation` 的长度不是 1 或 3，会抛 `ValueError`。`padding_mode` 不是 `zeros` 时由 Python 先做 pad。
 - 精度验收相对 CPU `F.gelu(F.conv3d(...), approximate="tanh")`，且关闭 `torch_npu.npu.conv.allow_hf32`，相对误差 `< 1e-5`。见 [`tests/ascendc/conv3d_gelu/`](../../tests/ascendc/conv3d_gelu/)。
 - 必测 shape 与原 `oil_gas_ops` conv3d_gelu 用例一致，包含 `(2, 32, 160, 160, 160)`、kernel `3×3×3`。
+
+### SpectralWhiteningSmooth
+
+[复数频谱平滑白化](../../docs/experiment/design/spectral_whitening_smooth/spectral_whitening_smooth算子设计文档.md)
+
+`z` (`complex64 [B, F]`) → `y` (`complex64 [B, F]`)
+
+`y[i] = z[i] / max(mean(abs(z[j]) for j in W(i)), epsilon)`
+
+窗口在频谱两端截断，均值只计入有效频点。实部和虚部共用 `max(窗口幅值均值, epsilon)` 作为分母，非零频点的相位不变，全零频谱仍为零。
+
+输入为连续 ND 张量，各维均为正，元素须有限。实部、虚部的绝对值分别不超过 1e4。调用方提供频谱。`W(i)` 为以 i 为中心、裁剪到行内的窗口。`window` 为 1 至 65535 的奇数，可大于行长。`epsilon` 在 `[1e-6, 1e4]` 内。
+
+---
 
 ### CustomGRUV2
 

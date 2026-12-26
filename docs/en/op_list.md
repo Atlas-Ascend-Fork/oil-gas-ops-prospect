@@ -22,6 +22,7 @@ This repository provides AscendC/CANN OPP, Triton-Ascend and Composite-Torch (pu
 | `FusedSoftmaxGrad` | AscendC | `aclnnFusedSoftmaxGrad` / `fused_softmax_grad` / `fused_softmax_grad_` | [`ascendc/operators/fused_softmax_grad/`](../../ascendc/operators/fused_softmax_grad/) | attention softmax JVP; Python APIs provide out-of-place and in-place forms | `fp32` / `fp16` / `bf16` / `ND` | Ascend 910B |
 | `SeismicTimePowerGain` | AscendC | `aclnnSeismicTimePowerGain` / `seismic_time_power_gain` | [`ascendc/operators/seismic_time_power_gain/`](../../ascendc/operators/seismic_time_power_gain/) | Seismic time-power gain | `float32` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/seismic_time_power_gain_precision_perf.md) |
 | `Conv3DGelu` | AscendC | `aclnnConv3dGeluCustom` / `conv3d_gelu` | [`ascendc/operators/conv3d_gelu/`](../../ascendc/operators/conv3d_gelu/) | `gelu_tanh(conv3d(x, weight, bias))` | `float32` / `NCDHW` | Ascend 910B |
+| `SpectralWhiteningSmooth` | AscendC | `aclnnSpectralWhiteningSmooth` / `spectral_whitening_smooth` | [`ascendc/operators/spectral_whitening_smooth/`](../../ascendc/operators/spectral_whitening_smooth/) | Spectral whitening with amplitude smoothing | `complex64` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/spectral_whitening_smooth_precision_perf.md) |
 | `Conv3DGeluGrad` | AscendC | `aclnnConv3dGeluGrad` (called by `conv3d_gelu` autograd) | [`ascendc/operators/conv3d_gelu_grad/`](../../ascendc/operators/conv3d_gelu_grad/) | recompute conv3d, then GELU backward, then conv3d backward | `float32` / `NCDHW` | Ascend 910B |
 | `TraceAgcRms` | AscendC | `aclnnTraceAgcRms` / `trace_agc_rms` | [`ascendc/operators/trace_agc_rms/`](../../ascendc/operators/trace_agc_rms/) | RMS automatic gain control | `float32` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/trace_agc_rms_precision_perf.md) |
 | `CustomGRUV2` | AscendC | `aclnnCustomGRUV2` / `custom_gru_v2` | [`ascendc/operators/custom_gru_v2/`](../../ascendc/operators/custom_gru_v2/) | single-layer fused GRU kernel (gate order [r; z; n] matches PyTorch nn.GRU, tanh uses the 2·sigmoid(2x)−1 stable form), unidirectional/bidirectional, backward handled by Python autograd | `float32` / `ND` | Ascend 910B |
@@ -399,6 +400,20 @@ For 1×1 kernels with stride 1, padding 0, at least 8 input channels and at most
 - `float32` and `groups=1` only. `groups` other than 1, or a `stride` / `padding` / `dilation` whose length is not 1 or 3, raises `ValueError`. When `padding_mode` is not `zeros`, Python pads first.
 - Precision is checked against CPU `F.gelu(F.conv3d(...), approximate="tanh")` with `torch_npu.npu.conv.allow_hf32` off, and the relative error must be `< 1e-5`. See [`tests/ascendc/conv3d_gelu/`](../../tests/ascendc/conv3d_gelu/).
 - Required shapes match the original `oil_gas_ops` conv3d_gelu cases, including `(2, 32, 160, 160, 160)` with a `3×3×3` kernel.
+
+### SpectralWhiteningSmooth
+
+Spectral whitening with amplitude smoothing
+
+`z` (`complex64 [B, F]`) → `y` (`complex64 [B, F]`)
+
+`y[i] = z[i] / max(mean(abs(z[j]) for j in W(i)), epsilon)`
+
+Average magnitudes over the centered window, using only in-range bins. Divide both components by the same positive value to preserve phase.
+
+Supply a contiguous ND tensor with positive dimensions and finite values. Supply the spectrum directly. Each real and imaginary component must have magnitude at most 1e4. W(i) is centered at i and clipped to the row. Use an odd window in [1, 65535], even if it exceeds the row length, and epsilon in [1e-6, 1e4].
+
+---
 
 ### CustomGRUV2
 

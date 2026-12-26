@@ -20,6 +20,7 @@ oil_gas_ops_prospect
 ├── roi_align_rotated     # roi_align_rotated, ROIAlignRotated, torch_roi_align_rotated
 ├── seismic_time_power_gain # seismic_time_power_gain, torch_seismic_time_power_gain
 ├── swap_align2nat        # swap_align2nat, SwapAlign2Nat, torch_swap_align2nat
+├── spectral_whitening_smooth # spectral_whitening_smooth, torch_spectral_whitening_smooth
 ├── real_fft              # real_rfft, real_irfft, real_rfft2, real_irfft2, make_basis
 ├── trace_agc_rms         # trace_agc_rms, torch_trace_agc_rms
 ├── complex_reciprocal   # complex_reciprocal（z 或 xr, xi 两种形式）
@@ -693,6 +694,36 @@ complex64 张量的指数 `e^z`。NPU 上由单个 Triton kernel（Vector Core�
 
 ---
 
+## `oil_gas_ops_prospect.spectral_whitening_smooth`
+
+### `spectral_whitening_smooth`
+
+`spectral_whitening_smooth(z: torch.Tensor, window: int, epsilon: float=1e-6) -> torch.Tensor`
+
+`z` (`complex64 [B, F]`) → `y` (`complex64 [B, F]`)
+
+窗口在频谱两端截断，均值只计入有效频点。实部和虚部共用 `max(窗口幅值均值, epsilon)` 作为分母，非零频点的相位不变，全零频谱仍为零。
+
+输入为连续 ND 张量，各维均为正，元素须有限。实部、虚部的绝对值分别不超过 1e4。调用方提供频谱。`W(i)` 为以 i 为中心、裁剪到行内的窗口。`window` 为 1 至 65535 的奇数，可大于行长。`epsilon` 在 `[1e-6, 1e4]` 内。
+
+`OIL_GAS_OPS_SPECTRAL_WHITENING_SMOOTH_IMPL` 默认为 `torch`。设为 `ascendc` 或 `auto` 后，NPU 张量使用 Ascend C 扩展。再设 `OIL_GAS_OPS_REQUIRE_ASCENDC_SPECTRAL_WHITENING_SMOOTH=1` 会拒绝回退到 PyTorch。公开接口通过 `autograd.Function.apply` 调用。反向用 PyTorch 表达式计算输入梯度。 [上板结果 · Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/spectral_whitening_smooth_precision_perf.md)
+
+```python
+import os
+import torch
+import torch_npu
+from oil_gas_ops_prospect.spectral_whitening_smooth import spectral_whitening_smooth
+
+os.environ["OIL_GAS_OPS_SPECTRAL_WHITENING_SMOOTH_IMPL"] = "ascendc"
+z = torch.tensor([[1+1j, 0j, -2j]], dtype=torch.complex64).to("npu:0")
+y = spectral_whitening_smooth(z, window=3)
+print(y.cpu())
+```
+
+[编译和验证](../../tests/ascendc/spectral_whitening_smooth/README.md) · [ACLNN](../../examples/aclnn/spectral_whitening_smooth/)
+
+---
+
 ## `oil_gas_ops_prospect.interpolate`
 
 ### `interpolate`
@@ -1074,6 +1105,7 @@ TensorMask `SwapAlign2Nat`。`x [N,C,H,W]` 且 `C` 为完全平方数；返回
 | `aclnnFusedSoftmaxGrad` / `aclnnFusedSoftmaxGradGetWorkspaceSize` | `FusedSoftmaxGrad` | `probs, gradOutput, values → out` | `out` 可与 `probs` 别名 |
 | `aclnnSeismicTimePowerGain` / `aclnnSeismicTimePowerGainGetWorkspaceSize` | `SeismicTimePowerGain` | `x, t0_bits, dt_bits, p_bits → y` | `float32` / `ND` 绑定将浮点属性的 double 位模式原样传入 int64。 |
 | `aclnnConv3dGeluCustom` / `aclnnConv3dGeluCustomGetWorkspaceSize` | `Conv3DGelu` | `x, weight, bias, stride, padding, dilation, groups → y` | 输入输出为 `float32` / `NCDHW`；`bias` 可为空 |
+| `aclnnSpectralWhiteningSmooth` / `aclnnSpectralWhiteningSmoothGetWorkspaceSize` | `SpectralWhiteningSmooth` | `z, window, epsilon → y` | `complex64` / `ND` |
 | `aclnnConv3dGeluGrad` / `aclnnConv3dGeluGradGetWorkspaceSize` | `Conv3DGeluGrad` | `dy, x, weight, bias → dx, dW, db` | 先重算 conv3d，再 GELU 反向，再 conv3d 反向 |
 | `aclnnTraceAgcRms` / `aclnnTraceAgcRmsGetWorkspaceSize` | `TraceAgcRms` | `x, window, epsilon → y` | `float32` / `ND` |
 | `aclnnROIAlignRotated` / `aclnnROIAlignRotatedGetWorkspaceSize` | `ROIAlignRotated` | `input, rois, spatial_scale, pooled_height, pooled_width, sampling_ratio → out` | 输出 `[K,C,PH,PW]` |
@@ -1118,6 +1150,8 @@ Triton 算子没有 aclnn 入口。
 | `OIL_GAS_OPS_SEISMIC_TIME_POWER_GAIN_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `seismic_time_power_gain` |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_SEISMIC_TIME_POWER_GAIN` | `0` / `1` | `0` | `seismic_time_power_gain` 强制使用 Ascend C |
 | `OIL_GAS_OPS_CONV3D_GELU_IMPL` | `torch` / `ascendc` / `auto` | `auto` | `conv3d_gelu` 的实现选择。`auto` 在 NPU 上走融合算子 |
+| `OIL_GAS_OPS_SPECTRAL_WHITENING_SMOOTH_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `spectral_whitening_smooth` |
+| `OIL_GAS_OPS_REQUIRE_ASCENDC_SPECTRAL_WHITENING_SMOOTH` | `0` / `1` | `0` | `spectral_whitening_smooth` 强制使用 Ascend C |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_CONV3D_GELU` | `0` / `1` | `0` | 置 `1` 时禁止回退到 PyTorch |
 | `OIL_GAS_OPS_TRACE_AGC_RMS_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `trace_agc_rms` |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_TRACE_AGC_RMS` | `0` / `1` | `0` | `trace_agc_rms` 强制使用 Ascend C |

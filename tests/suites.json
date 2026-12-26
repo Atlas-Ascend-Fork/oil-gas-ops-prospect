@@ -76,6 +76,11 @@
       "run": "tests/st/aclnnROIAlignRotated/run.sh"
     },
     {
+      "op": "spectral_whitening_smooth",
+      "name": "aclnnSpectralWhiteningSmooth",
+      "run": "tests/st/aclnnSpectralWhiteningSmooth/run.sh"
+    },
+    {
       "op": "roi_align_rotated_grad",
       "name": "aclnnROIAlignRotatedGrad",
       "run": "tests/st/aclnnROIAlignRotatedGrad/run.sh"
@@ -166,6 +171,10 @@
     {
       "op": "complex_reciprocal",
       "script": "tests/triton/complex_reciprocal/verify_complex_reciprocal.py"
+    },
+    {
+      "op": "spectral_whitening_smooth",
+      "script": "tests/ascendc/spectral_whitening_smooth/test_spectral_whitening_smooth.py"
     },
     {
       "op": "complex_exp",
@@ -264,6 +273,10 @@
     {
       "op": "custom_gru_v2",
       "run": "examples/aclnn/custom_gru_v2/run.sh"
+    },
+    {
+      "op": "spectral_whitening_smooth",
+      "run": "examples/aclnn/spectral_whitening_smooth/run.sh"
     },
     {
       "op": "roi_align_rotated",

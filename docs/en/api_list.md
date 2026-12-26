@@ -20,6 +20,7 @@ oil_gas_ops_prospect
 ├── roi_align_rotated     # roi_align_rotated, ROIAlignRotated, torch_roi_align_rotated
 ├── seismic_time_power_gain # seismic_time_power_gain, torch_seismic_time_power_gain
 ├── swap_align2nat        # swap_align2nat, SwapAlign2Nat, torch_swap_align2nat
+├── spectral_whitening_smooth # spectral_whitening_smooth, torch_spectral_whitening_smooth
 ├── real_fft              # real_rfft, real_irfft, real_rfft2, real_irfft2, make_basis
 ├── trace_agc_rms         # trace_agc_rms, torch_trace_agc_rms
 ├── complex_reciprocal    # complex_reciprocal (either z or xr, xi)
@@ -693,6 +694,36 @@ Performance note: the Triton kernel has a fixed host dispatch overhead of about 
 
 ---
 
+## `oil_gas_ops_prospect.spectral_whitening_smooth`
+
+### `spectral_whitening_smooth`
+
+`spectral_whitening_smooth(z: torch.Tensor, window: int, epsilon: float=1e-6) -> torch.Tensor`
+
+`z` (`complex64 [B, F]`) → `y` (`complex64 [B, F]`)
+
+Average magnitudes over the centered window, using only in-range bins. Divide both components by the same positive value to preserve phase.
+
+Supply a contiguous ND tensor with positive dimensions and finite values. Supply the spectrum directly. Each real and imaginary component must have magnitude at most 1e4. W(i) is centered at i and clipped to the row. Use an odd window in [1, 65535], even if it exceeds the row length, and epsilon in [1e-6, 1e4].
+
+`OIL_GAS_OPS_SPECTRAL_WHITENING_SMOOTH_IMPL` defaults to `torch`. Set it to `ascendc` or `auto` to use the Ascend C extension on NPU inputs. Set `OIL_GAS_OPS_REQUIRE_ASCENDC_SPECTRAL_WHITENING_SMOOTH=1` to disallow fallback to PyTorch. The public API uses `autograd.Function.apply`. Backward computes the input gradient using PyTorch operations. [On-device results · Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/spectral_whitening_smooth_precision_perf.md)
+
+```python
+import os
+import torch
+import torch_npu
+from oil_gas_ops_prospect.spectral_whitening_smooth import spectral_whitening_smooth
+
+os.environ["OIL_GAS_OPS_SPECTRAL_WHITENING_SMOOTH_IMPL"] = "ascendc"
+z = torch.tensor([[1+1j, 0j, -2j]], dtype=torch.complex64).to("npu:0")
+y = spectral_whitening_smooth(z, window=3)
+print(y.cpu())
+```
+
+[Build and test](../../tests/ascendc/spectral_whitening_smooth/README.md) · [ACLNN](../../examples/aclnn/spectral_whitening_smooth/)
+
+---
+
 ## `oil_gas_ops_prospect.interpolate`
 
 ### `interpolate`
@@ -1074,6 +1105,7 @@ Once the OPP `.run` package is installed, the CANN side uses the standard two-ph
 | `aclnnFusedSoftmaxGrad` / `aclnnFusedSoftmaxGradGetWorkspaceSize` | `FusedSoftmaxGrad` | `probs, gradOutput, values → out` | `out` may alias `probs` |
 | `aclnnSeismicTimePowerGain` / `aclnnSeismicTimePowerGainGetWorkspaceSize` | `SeismicTimePowerGain` | `x, t0_bits, dt_bits, p_bits → y` | `float32` / `ND` The binding preserves the double bit pattern of each scalar in an int64. |
 | `aclnnConv3dGeluCustom` / `aclnnConv3dGeluCustomGetWorkspaceSize` | `Conv3DGelu` | `x, weight, bias, stride, padding, dilation, groups → y` | inputs and output are `float32` / `NCDHW`; `bias` may be empty |
+| `aclnnSpectralWhiteningSmooth` / `aclnnSpectralWhiteningSmoothGetWorkspaceSize` | `SpectralWhiteningSmooth` | `z, window, epsilon → y` | `complex64` / `ND` |
 | `aclnnConv3dGeluGrad` / `aclnnConv3dGeluGradGetWorkspaceSize` | `Conv3DGeluGrad` | `dy, x, weight, bias → dx, dW, db` | recompute conv3d, then GELU backward, then conv3d backward |
 | `aclnnTraceAgcRms` / `aclnnTraceAgcRmsGetWorkspaceSize` | `TraceAgcRms` | `x, window, epsilon → y` | `float32` / `ND` |
 | `aclnnROIAlignRotated` / `aclnnROIAlignRotatedGetWorkspaceSize` | `ROIAlignRotated` | `input, rois, spatial_scale, pooled_height, pooled_width, sampling_ratio → out` | output `[K,C,PH,PW]` |
@@ -1118,6 +1150,8 @@ Custom environment variables all use the `OIL_GAS_OPS_` prefix.
 | `OIL_GAS_OPS_SEISMIC_TIME_POWER_GAIN_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `seismic_time_power_gain` |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_SEISMIC_TIME_POWER_GAIN` | `0` / `1` | `0` | `seismic_time_power_gain` requires the Ascend C path |
 | `OIL_GAS_OPS_CONV3D_GELU_IMPL` | `torch` / `ascendc` / `auto` | `auto` | implementation selection for `conv3d_gelu`. `auto` uses the fused operator on NPU |
+| `OIL_GAS_OPS_SPECTRAL_WHITENING_SMOOTH_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `spectral_whitening_smooth` |
+| `OIL_GAS_OPS_REQUIRE_ASCENDC_SPECTRAL_WHITENING_SMOOTH` | `0` / `1` | `0` | `spectral_whitening_smooth` requires the Ascend C path |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_CONV3D_GELU` | `0` / `1` | `0` | set to `1` to forbid the PyTorch fallback |
 | `OIL_GAS_OPS_TRACE_AGC_RMS_IMPL` | `torch` / `ascendc` / `auto` | `torch` | `trace_agc_rms` |
 | `OIL_GAS_OPS_REQUIRE_ASCENDC_TRACE_AGC_RMS` | `0` / `1` | `0` | `trace_agc_rms` requires the Ascend C path |
