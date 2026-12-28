@@ -99,6 +99,49 @@ int64_t ConvOutDim(int64_t in, int64_t padBefore, int64_t padAfter, int64_t kern
     return (in + padBefore + padAfter - dilation * (kernel - 1) - 1) / stride + 1;
 }
 
+void CheckPositive3(const std::vector<int64_t>& values, const char* name)
+{
+    TORCH_CHECK(values.size() == 3, name, " must have 3 values");
+    for (int64_t v : values) {
+        TORCH_CHECK(v > 0, name, " must be > 0, got ", v);
+    }
+}
+
+struct AclResourceGuard {
+    std::vector<aclTensor*> tensors;
+    std::vector<aclIntArray*> intArrays;
+    std::vector<aclBoolArray*> boolArrays;
+
+    AclResourceGuard() = default;
+    AclResourceGuard(const AclResourceGuard&) = delete;
+    AclResourceGuard& operator=(const AclResourceGuard&) = delete;
+
+    ~AclResourceGuard()
+    {
+        for (auto* tensor : tensors) {
+            if (tensor != nullptr) {
+                (void)aclDestroyTensor(tensor);
+            }
+        }
+        for (auto* array : intArrays) {
+            if (array != nullptr) {
+                (void)aclDestroyIntArray(array);
+            }
+        }
+        for (auto* array : boolArrays) {
+            if (array != nullptr) {
+                (void)aclDestroyBoolArray(array);
+            }
+        }
+    }
+
+    void Add(aclTensor* tensor) { tensors.push_back(tensor); }
+
+    void Add(aclIntArray* array) { intArrays.push_back(array); }
+
+    void Add(aclBoolArray* array) { boolArrays.push_back(array); }
+};
+
 // 逻辑/存储 shape 一致的 NCDHW(或 ND) aclTensor，device buffer 取自 torch 张量。
 aclTensor* CreateNcdhwTensor(const std::vector<int64_t>& shape, aclFormat format, void* deviceData)
 {
@@ -130,6 +173,12 @@ aclnnStatus GetWorkspaceSize(const aclTensor* xTensor, const aclTensor* wTensor,
             "enable_hf32=True requires libcust_opapi.so from the rebuilt conv3d_gelu OPP package. dlopen failed: ",
             dlerror());
         symbol = dlsym(handle, symbolName);
+        if (symbol == nullptr) {
+            const char* err = dlerror();
+            (void)dlclose(handle);
+            TORCH_CHECK(false, "enable_hf32=True requires rebuilt and reinstalled conv3d_gelu OPP package with ",
+                        symbolName, ". dlsym failed: ", err ? err : "unknown");
+        }
     }
     TORCH_CHECK(symbol != nullptr, "enable_hf32=True requires rebuilt and reinstalled conv3d_gelu OPP package with ",
                 symbolName, ". dlsym failed: ", dlerror());
@@ -153,6 +202,8 @@ at::Tensor conv3d_gelu_forward(const at::Tensor& x, const at::Tensor& weight, co
     auto stride3 = Normalize3(stride, 1);
     auto dilation3 = Normalize3(dilation, 1);
     auto pads = NormalizePads(padding);
+    CheckPositive3(stride3, "stride");
+    CheckPositive3(dilation3, "dilation");
 
     int64_t n = x.size(0);
     int64_t di = x.size(2);
@@ -165,6 +216,7 @@ at::Tensor conv3d_gelu_forward(const at::Tensor& x, const at::Tensor& weight, co
     int64_t dout = ConvOutDim(di, pads[0], pads[1], kd, dilation3[0], stride3[0]);
     int64_t hout = ConvOutDim(hi, pads[2], pads[3], kh, dilation3[1], stride3[1]);
     int64_t wout = ConvOutDim(wi, pads[4], pads[5], kw, dilation3[2], stride3[2]);
+    TORCH_CHECK(dout > 0 && hout > 0 && wout > 0, "invalid conv output size [", dout, ", ", hout, ", ", wout, "]");
 
     // 直接传 NCDHW 连续张量，输出也分配为 NCDHW（无任何 host transdata）。
     at::Tensor xc = x.contiguous();
@@ -175,9 +227,13 @@ at::Tensor conv3d_gelu_forward(const at::Tensor& x, const at::Tensor& weight, co
     std::vector<int64_t> wShape = {cout, weight.size(1), kd, kh, kw};
     std::vector<int64_t> yShape = {n, cout, dout, hout, wout};
 
+    AclResourceGuard aclRes;
     aclTensor* xTensor = CreateNcdhwTensor(xShape, ACL_FORMAT_NCDHW, xc.data_ptr());
     aclTensor* wTensor = CreateNcdhwTensor(wShape, ACL_FORMAT_NCDHW, wc.data_ptr());
     aclTensor* yTensor = CreateNcdhwTensor(yShape, ACL_FORMAT_NCDHW, out.data_ptr());
+    aclRes.Add(xTensor);
+    aclRes.Add(wTensor);
+    aclRes.Add(yTensor);
 
     at::Tensor biasC;
     aclTensor* biasTensor = nullptr;
@@ -187,6 +243,7 @@ at::Tensor conv3d_gelu_forward(const at::Tensor& x, const at::Tensor& weight, co
         auto bStrides = ContiguousStrides(bShape);
         biasTensor = aclCreateTensor(bShape.data(), bShape.size(), ACL_FLOAT, bStrides.data(), 0, ACL_FORMAT_ND,
                                      bShape.data(), bShape.size(), biasC.data_ptr());
+        aclRes.Add(biasTensor);
     }
 
     std::vector<int64_t> strideV = {stride3[0], stride3[1], stride3[2]};
@@ -195,6 +252,9 @@ at::Tensor conv3d_gelu_forward(const at::Tensor& x, const at::Tensor& weight, co
     aclIntArray* strideArr = aclCreateIntArray(strideV.data(), strideV.size());
     aclIntArray* padArr = aclCreateIntArray(padV.data(), padV.size());
     aclIntArray* dilArr = aclCreateIntArray(dilV.data(), dilV.size());
+    aclRes.Add(strideArr);
+    aclRes.Add(padArr);
+    aclRes.Add(dilArr);
 
     aclrtStream stream = c10_npu::getCurrentNPUStream().stream(false);
 
@@ -220,16 +280,6 @@ at::Tensor conv3d_gelu_forward(const at::Tensor& x, const at::Tensor& weight, co
     // 不在此处同步。workspace / contiguous 临时张量由 torch_npu 缓存分配器按当前流回收，
     // 与原生 conv3d 一样异步返回，避免每次调用都把流水线打断。
 
-    (void)aclDestroyTensor(xTensor);
-    (void)aclDestroyTensor(wTensor);
-    (void)aclDestroyTensor(yTensor);
-    if (biasTensor != nullptr) {
-        (void)aclDestroyTensor(biasTensor);
-    }
-    (void)aclDestroyIntArray(strideArr);
-    (void)aclDestroyIntArray(padArr);
-    (void)aclDestroyIntArray(dilArr);
-
     return out;
 }
 
@@ -247,6 +297,8 @@ std::tuple<at::Tensor, at::Tensor, at::Tensor> conv3d_gelu_backward(
     auto stride3 = Normalize3(stride, 1);
     auto dilation3 = Normalize3(dilation, 1);
     auto pads = NormalizePads(padding);
+    CheckPositive3(stride3, "stride");
+    CheckPositive3(dilation3, "dilation");
     at::Tensor gradOutC = gradOutput.contiguous();
     at::Tensor xc = x.contiguous();
     at::Tensor wc = weight.contiguous();
@@ -259,12 +311,19 @@ std::tuple<at::Tensor, at::Tensor, at::Tensor> conv3d_gelu_backward(
     at::Tensor gradW = needWeight ? at::empty_like(wc) : at::Tensor();
     at::Tensor gradB;
 
+    AclResourceGuard aclRes;
     aclTensor* xTensor = CreateNcdhwTensor(xShape, ACL_FORMAT_NCDHW, xc.data_ptr());
     aclTensor* wTensor = CreateNcdhwTensor(wShape, ACL_FORMAT_NCDHW, wc.data_ptr());
     aclTensor* dyTensor = CreateNcdhwTensor(dyShape, ACL_FORMAT_NCDHW, gradOutC.data_ptr());
     aclTensor* dzTensor = CreateNcdhwTensor(dyShape, ACL_FORMAT_NCDHW, dz.data_ptr());
+    aclRes.Add(xTensor);
+    aclRes.Add(wTensor);
+    aclRes.Add(dyTensor);
+    aclRes.Add(dzTensor);
     aclTensor* gradXTensor = needInput ? CreateNcdhwTensor(xShape, ACL_FORMAT_NCDHW, gradX.data_ptr()) : nullptr;
     aclTensor* gradWTensor = needWeight ? CreateNcdhwTensor(wShape, ACL_FORMAT_NCDHW, gradW.data_ptr()) : nullptr;
+    aclRes.Add(gradXTensor);
+    aclRes.Add(gradWTensor);
     aclTensor* gradBTensor = nullptr;
     aclTensor* biasTensor = nullptr;
     at::Tensor biasC;
@@ -275,10 +334,12 @@ std::tuple<at::Tensor, at::Tensor, at::Tensor> conv3d_gelu_backward(
         auto bStrides = ContiguousStrides(biasSizes);
         biasTensor = aclCreateTensor(biasSizes.data(), biasSizes.size(), ACL_FLOAT, bStrides.data(), 0, ACL_FORMAT_ND,
                                      biasSizes.data(), biasSizes.size(), biasC.data_ptr());
+        aclRes.Add(biasTensor);
         if (needBias) {
             gradB = at::empty_like(biasC);
             gradBTensor = aclCreateTensor(biasSizes.data(), biasSizes.size(), ACL_FLOAT, bStrides.data(), 0,
                                           ACL_FORMAT_ND, biasSizes.data(), biasSizes.size(), gradB.data_ptr());
+            aclRes.Add(gradBTensor);
         }
     }
 
@@ -293,20 +354,28 @@ std::tuple<at::Tensor, at::Tensor, at::Tensor> conv3d_gelu_backward(
     aclIntArray* outPadArr = aclCreateIntArray(outPad.data(), outPad.size());
     aclIntArray* biasSizeArr = biasSizes.empty() ? nullptr : aclCreateIntArray(biasSizes.data(), biasSizes.size());
     aclBoolArray* mask = aclCreateBoolArray(maskValue, 3);
+    aclRes.Add(strideArr);
+    aclRes.Add(padArr);
+    aclRes.Add(dilArr);
+    aclRes.Add(outPadArr);
+    aclRes.Add(biasSizeArr);
+    aclRes.Add(mask);
 
     aclrtStream stream = c10_npu::getCurrentNPUStream().stream(false);
-    auto run = [&](uint64_t workspaceSize, aclOpExecutor* executor, auto launch) {
+    auto run = [&](uint64_t workspaceSize, aclOpExecutor* executor, auto launch, const char* name) {
         at::Tensor workspace;
         void* workspacePtr = nullptr;
         if (workspaceSize > 0) {
             workspace = at::empty({static_cast<int64_t>(workspaceSize)}, x.options().dtype(at::kByte));
             workspacePtr = workspace.data_ptr();
         }
-        launch(workspacePtr, workspaceSize, executor, stream);
+        auto launchRet = launch(workspacePtr, workspaceSize, executor, stream);
+        TORCH_CHECK(launchRet == ACL_SUCCESS, name, " failed, ret=", static_cast<int>(launchRet));
     };
 
     at::Tensor z = at::empty_like(gradOutC);
     aclTensor* zTensor = CreateNcdhwTensor(dyShape, ACL_FORMAT_NCDHW, z.data_ptr());
+    aclRes.Add(zTensor);
     constexpr int8_t kCubeKeepDtype = 0;
     const int8_t cubeMath = enableHf32 ? static_cast<int8_t>(3) : kCubeKeepDtype;
     uint64_t convFwdWs = 0;
@@ -314,13 +383,13 @@ std::tuple<at::Tensor, at::Tensor, at::Tensor> conv3d_gelu_backward(
     auto ret = aclnnConvolutionGetWorkspaceSize(xTensor, wTensor, biasTensor, strideArr, padArr, dilArr, false,
                                                 outPadArr, groups, zTensor, cubeMath, &convFwdWs, &convFwdExec);
     TORCH_CHECK(ret == ACL_SUCCESS, "aclnnConvolutionGetWorkspaceSize failed, ret=", static_cast<int>(ret));
-    run(convFwdWs, convFwdExec, aclnnConvolution);
+    run(convFwdWs, convFwdExec, aclnnConvolution, "aclnnConvolution");
 
     uint64_t geluWs = 0;
     aclOpExecutor* geluExec = nullptr;
     ret = aclnnConv3dGeluGradGetWorkspaceSize(zTensor, dyTensor, dzTensor, &geluWs, &geluExec);
     TORCH_CHECK(ret == ACL_SUCCESS, "aclnnConv3dGeluGradGetWorkspaceSize failed, ret=", static_cast<int>(ret));
-    run(geluWs, geluExec, aclnnConv3dGeluGrad);
+    run(geluWs, geluExec, aclnnConv3dGeluGrad, "aclnnConv3dGeluGrad");
     uint64_t convWs = 0;
     aclOpExecutor* convExec = nullptr;
     ret = aclnnConvolutionBackwardGetWorkspaceSize(dzTensor, xTensor, wTensor, biasSizeArr, strideArr, padArr, dilArr,
@@ -328,33 +397,8 @@ std::tuple<at::Tensor, at::Tensor, at::Tensor> conv3d_gelu_backward(
                                                    enableHf32 ? static_cast<int8_t>(3) : kCubeKeepDtype, gradXTensor,
                                                    gradWTensor, gradBTensor, &convWs, &convExec);
     TORCH_CHECK(ret == ACL_SUCCESS, "aclnnConvolutionBackwardGetWorkspaceSize failed, ret=", static_cast<int>(ret));
-    run(convWs, convExec, aclnnConvolutionBackward);
+    run(convWs, convExec, aclnnConvolutionBackward, "aclnnConvolutionBackward");
 
-    (void)aclDestroyTensor(xTensor);
-    (void)aclDestroyTensor(wTensor);
-    (void)aclDestroyTensor(dyTensor);
-    (void)aclDestroyTensor(dzTensor);
-    (void)aclDestroyTensor(zTensor);
-    if (biasTensor != nullptr) {
-        (void)aclDestroyTensor(biasTensor);
-    }
-    if (gradXTensor != nullptr) {
-        (void)aclDestroyTensor(gradXTensor);
-    }
-    if (gradWTensor != nullptr) {
-        (void)aclDestroyTensor(gradWTensor);
-    }
-    if (gradBTensor != nullptr) {
-        (void)aclDestroyTensor(gradBTensor);
-    }
-    (void)aclDestroyIntArray(strideArr);
-    (void)aclDestroyIntArray(padArr);
-    (void)aclDestroyIntArray(dilArr);
-    (void)aclDestroyIntArray(outPadArr);
-    if (biasSizeArr != nullptr) {
-        (void)aclDestroyIntArray(biasSizeArr);
-    }
-    (void)aclDestroyBoolArray(mask);
     return {gradX, gradW, gradB};
 }
 

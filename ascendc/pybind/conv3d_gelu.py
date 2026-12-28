@@ -67,6 +67,17 @@ def _triple(value, name: str) -> tuple[int, int, int]:
     raise ValueError(f"{name} must be an int or a sequence of length 1 or 3, got {value!r}")
 
 
+def _require_positive3(values: tuple[int, int, int], name: str) -> None:
+    """拒绝非正的 stride / dilation。
+
+    公开入口必须先挡住。否则 NPU 路径会在 ``_out_dim`` 里对 stride 做整除，
+    stride=0 抛出 ZeroDivisionError，到不了 bindings 的正数检查。
+    """
+    for value in values:
+        if value <= 0:
+            raise ValueError(f"{name} must be > 0, got {values}")
+
+
 def _pad6_from_conv3d(padding: Sequence[int]) -> tuple[int, int, int, int, int, int]:
     pd, ph, pw = _triple(padding, "padding")
     return (pw, pw, ph, ph, pd, pd)
@@ -460,6 +471,8 @@ def conv3d_gelu(
     stride3 = _triple(stride, "stride")
     padding3 = _triple(padding, "padding")
     dilation3 = _triple(dilation, "dilation")
+    _require_positive3(stride3, "stride")
+    _require_positive3(dilation3, "dilation")
 
     if padding_mode != "zeros":
         x = F.pad(x, _pad6_from_conv3d(padding3), mode=padding_mode)
