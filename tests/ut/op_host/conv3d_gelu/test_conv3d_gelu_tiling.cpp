@@ -24,6 +24,7 @@
 
 #include <gtest/gtest.h>
 
+#include "conv3d_gelu_out_size.h"
 #include "conv3d_gelu_route.h"
 
 namespace {
@@ -71,4 +72,74 @@ TEST(Conv3dGeluRoute, HwModeOnlyForSmallChannelFullRes3x3)
     EXPECT_FALSE(Conv3dGeluPreferHwMode(false, 1, 3, 3, 3, 8, 32, 160, 160));
     EXPECT_FALSE(Conv3dGeluPreferHwMode(false, 1, 3, 3, 3, 8, 8, 127, 160));
     EXPECT_FALSE(Conv3dGeluPreferHwMode(false, 1, 3, 3, 3, 8, 8, 160, 127));
+}
+
+TEST(Conv3dGeluOutSize, MatchesStandardConvFormula)
+{
+    // in=8, pad=0, k=3, dil=1, stride=1 -> (8 - 2 - 1) / 1 + 1 = 6
+    EXPECT_EQ(Conv3dGeluOutSize(8, 0, 0, 3, 1, 1), 6);
+    // in=8, pad=1+1, k=3, dil=1, stride=1 -> (8 + 2 - 2 - 1) / 1 + 1 = 8
+    EXPECT_EQ(Conv3dGeluOutSize(8, 1, 1, 3, 1, 1), 8);
+    // in=8, pad=0, k=3, dil=1, stride=2 -> (8 - 2 - 1) / 2 + 1 = 3
+    EXPECT_EQ(Conv3dGeluOutSize(8, 0, 0, 3, 1, 2), 3);
+    // in=8, pad=0, k=3, dil=2, stride=1 -> (8 - 4 - 1) / 1 + 1 = 4
+    EXPECT_EQ(Conv3dGeluOutSize(8, 0, 0, 3, 2, 1), 4);
+}
+
+TEST(Conv3dGeluScaleValid, AcceptsPositiveStrideAndDilation)
+{
+    EXPECT_TRUE(Conv3dGeluScaleValid(1, 1));
+    EXPECT_TRUE(Conv3dGeluScaleValid(2, 3));
+    const int64_t stride[3] = {1, 2, 1};
+    const int64_t dilation[3] = {1, 1, 2};
+    EXPECT_TRUE(Conv3dGeluScaleValid(stride, dilation));
+}
+
+TEST(Conv3dGeluScaleValid, RejectsNonPositiveStrideOrDilation)
+{
+    EXPECT_FALSE(Conv3dGeluScaleValid(0, 1));
+    EXPECT_FALSE(Conv3dGeluScaleValid(-1, 1));
+    EXPECT_FALSE(Conv3dGeluScaleValid(1, 0));
+    EXPECT_FALSE(Conv3dGeluScaleValid(1, -1));
+
+    const int64_t ok[3] = {1, 1, 1};
+    const int64_t zeroStride[3] = {0, 1, 1};
+    const int64_t midZeroStride[3] = {1, 0, 1};
+    const int64_t negDilation[3] = {1, 1, -1};
+    EXPECT_FALSE(Conv3dGeluScaleValid(zeroStride, ok));
+    EXPECT_FALSE(Conv3dGeluScaleValid(midZeroStride, ok));
+    EXPECT_FALSE(Conv3dGeluScaleValid(ok, negDilation));
+    EXPECT_FALSE(Conv3dGeluScaleValid(static_cast<const int64_t*>(nullptr), ok));
+    EXPECT_FALSE(Conv3dGeluScaleValid(ok, static_cast<const int64_t*>(nullptr)));
+}
+
+TEST(Conv3dGeluOutSize, NonPositiveWhenWindowDoesNotFit)
+{
+    // in=2, pad=0, k=3, dil=1, stride=1 -> (2 - 2 - 1) / 1 + 1 = 0
+    EXPECT_EQ(Conv3dGeluOutSize(2, 0, 0, 3, 1, 1), 0);
+    // in=1, pad=0, k=5, dil=1, stride=1 -> (1 - 4 - 1) / 1 + 1 = -3
+    EXPECT_EQ(Conv3dGeluOutSize(1, 0, 0, 5, 1, 1), -3);
+    // in=4, pad=0, k=3, dil=2, stride=1 -> (4 - 4 - 1) / 1 + 1 = 0
+    EXPECT_EQ(Conv3dGeluOutSize(4, 0, 0, 3, 2, 1), 0);
+}
+
+TEST(Conv3dGeluOutputValid, RejectsNonPositiveOutputSize)
+{
+    EXPECT_TRUE(Conv3dGeluOutputValid(1, 1, 1));
+    EXPECT_TRUE(Conv3dGeluOutputValid(6, 8, 3));
+    EXPECT_FALSE(Conv3dGeluOutputValid(0, 1, 1));
+    EXPECT_FALSE(Conv3dGeluOutputValid(1, 0, 1));
+    EXPECT_FALSE(Conv3dGeluOutputValid(1, 1, 0));
+    EXPECT_FALSE(Conv3dGeluOutputValid(-1, 6, 6));
+    EXPECT_FALSE(Conv3dGeluOutputValid(6, -2, 6));
+    EXPECT_FALSE(Conv3dGeluOutputValid(6, 6, -3));
+    EXPECT_FALSE(Conv3dGeluOutputValid(0, 0, 0));
+
+    const int64_t dout = Conv3dGeluOutSize(2, 0, 0, 3, 1, 1);
+    const int64_t hout = Conv3dGeluOutSize(8, 0, 0, 3, 1, 1);
+    const int64_t wout = Conv3dGeluOutSize(1, 0, 0, 5, 1, 1);
+    EXPECT_EQ(dout, 0);
+    EXPECT_GT(hout, 0);
+    EXPECT_LT(wout, 0);
+    EXPECT_FALSE(Conv3dGeluOutputValid(dout, hout, wout));
 }

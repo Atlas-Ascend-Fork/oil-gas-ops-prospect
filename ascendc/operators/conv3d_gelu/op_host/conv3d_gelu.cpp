@@ -30,6 +30,7 @@
 #include "op_tiling/conv3d_tiling_engine.h"
 #include "../op_kernel/conv3d_gelu_tiling_key.h"
 #include "../op_kernel/conv3d_gelu_tiling_data.h"
+#include "conv3d_gelu_out_size.h"
 
 namespace {
 constexpr int64_t kAttrStrides = 0;
@@ -49,12 +50,6 @@ constexpr uint32_t kPbufL0bMask = 2;
 // gelu 向量阶段：MIX_AIC_1_2，每个 cube 核对应 2 个 AIV 核
 constexpr uint32_t kAivPerCube = 2;
 constexpr int64_t kGeluUbFactor = 8192;
-
-int64_t ConvOutSize(int64_t inSize, int64_t padBefore, int64_t padAfter, int64_t kernel, int64_t dilation,
-                    int64_t stride)
-{
-    return (inSize + padBefore + padAfter - dilation * (kernel - 1) - 1) / stride + 1;
-}
 
 void ReadList3(const gert::RuntimeAttrs* attrs, int64_t idx, int64_t def, int64_t out[3])
 {
@@ -147,6 +142,9 @@ static ge::graphStatus Conv3dGeluTilingFunc(gert::TilingContext* context)
     ReadList3(attrs, kAttrStrides, 1, stride);
     ReadList3(attrs, kAttrDilations, 1, dilation);
     ReadPads(attrs, pads);
+    if (!Conv3dGeluScaleValid(stride, dilation)) {
+        return ge::GRAPH_FAILED;
+    }
     int64_t groups = ReadGroups(attrs);
     // 分组卷积的 kernel 分支未做精度验收。aclnn / Python 同样只接受 groups=1。
     if (groups != 1) {
@@ -163,9 +161,12 @@ static ge::graphStatus Conv3dGeluTilingFunc(gert::TilingContext* context)
     int64_t kd = w.GetDim(2);
     int64_t kh = w.GetDim(3);
     int64_t kw = w.GetDim(4);
-    int64_t dout = ConvOutSize(di, pads[0], pads[1], kd, dilation[0], stride[0]);
-    int64_t hout = ConvOutSize(hi, pads[2], pads[3], kh, dilation[1], stride[1]);
-    int64_t wout = ConvOutSize(wi, pads[4], pads[5], kw, dilation[2], stride[2]);
+    int64_t dout = Conv3dGeluOutSize(di, pads[0], pads[1], kd, dilation[0], stride[0]);
+    int64_t hout = Conv3dGeluOutSize(hi, pads[2], pads[3], kh, dilation[1], stride[1]);
+    int64_t wout = Conv3dGeluOutSize(wi, pads[4], pads[5], kw, dilation[2], stride[2]);
+    if (!Conv3dGeluOutputValid(dout, hout, wout)) {
+        return ge::GRAPH_FAILED;
+    }
 
     fe::PlatFormInfos* platformInfoPtr = context->GetPlatformInfo();
     if (platformInfoPtr == nullptr) {
@@ -285,6 +286,9 @@ namespace ge {
 
 static ge::graphStatus Conv3dGeluInferShape(gert::InferShapeContext* context)
 {
+    if (context == nullptr) {
+        return GRAPH_FAILED;
+    }
     const gert::Shape* xShape = context->GetInputShape(0);
     const gert::Shape* wShape = context->GetInputShape(1);
     gert::Shape* yShape = context->GetOutputShape(0);
@@ -300,21 +304,37 @@ static ge::graphStatus Conv3dGeluInferShape(gert::InferShapeContext* context)
     ReadList3(attrs, kAttrStrides, 1, stride);
     ReadList3(attrs, kAttrDilations, 1, dilation);
     ReadPads(attrs, pads);
+    if (!Conv3dGeluScaleValid(stride, dilation)) {
+        return GRAPH_FAILED;
+    }
     if (ReadGroups(attrs) != 1) {
+        return GRAPH_FAILED;
+    }
+
+    const int64_t dout = Conv3dGeluOutSize(xShape->GetDim(2), pads[0], pads[1], wShape->GetDim(2), dilation[0],
+                                           stride[0]);
+    const int64_t hout = Conv3dGeluOutSize(xShape->GetDim(3), pads[2], pads[3], wShape->GetDim(3), dilation[1],
+                                           stride[1]);
+    const int64_t wout = Conv3dGeluOutSize(xShape->GetDim(4), pads[4], pads[5], wShape->GetDim(4), dilation[2],
+                                           stride[2]);
+    if (!Conv3dGeluOutputValid(dout, hout, wout)) {
         return GRAPH_FAILED;
     }
 
     yShape->SetDimNum(5);
     yShape->SetDim(0, xShape->GetDim(0));
     yShape->SetDim(1, wShape->GetDim(0));
-    yShape->SetDim(2, ConvOutSize(xShape->GetDim(2), pads[0], pads[1], wShape->GetDim(2), dilation[0], stride[0]));
-    yShape->SetDim(3, ConvOutSize(xShape->GetDim(3), pads[2], pads[3], wShape->GetDim(3), dilation[1], stride[1]));
-    yShape->SetDim(4, ConvOutSize(xShape->GetDim(4), pads[4], pads[5], wShape->GetDim(4), dilation[2], stride[2]));
+    yShape->SetDim(2, dout);
+    yShape->SetDim(3, hout);
+    yShape->SetDim(4, wout);
     return GRAPH_SUCCESS;
 }
 
 static ge::graphStatus Conv3dGeluInferDataType(gert::InferDataTypeContext* context)
 {
+    if (context == nullptr) {
+        return GRAPH_FAILED;
+    }
     context->SetOutputDataType(0, ge::DT_FLOAT);
     return ge::GRAPH_SUCCESS;
 }
