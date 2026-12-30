@@ -2,7 +2,9 @@
 name: pr-review
 description: >-
   Review oil-gas-ops-prospect pull requests against linked issue acceptance criteria, Atlas A2/A3 package isolation, per-device precision,
-  performance, memory, and existing-operator regressions. Use when the user
+  performance, memory, and existing-operator regressions. Also covers engineering
+  compliance: registration wiring, test collection paths, bilingual docs and
+  counts, changelog, and re-review after the author addresses feedback. Use when the user
   asks to 检视 PR, review a pull request, decide whether it can merge, or
   check AscendC, Triton-Ascend, or Composite-Torch changes.
 ---
@@ -17,9 +19,17 @@ description: >-
 
 1. 读 PR 标题、描述、改动文件和 `/pulls/{编号}/issues`。逐个读取关联 Issue 正文、已确认的验收补充评论和引用的任务书，先提取适用于本 PR 的精度与性能要求。
 2. 判断类型：新算子、缺陷修复、设计文档、CI 或构建。新算子再判断后端。
-3. 按下表确定受影响的卡型和能力。运行时变更在对应真机上全量安装，回归该卡已有能力，逐算子实测精度、性能和显存，核对仓库标准、Issue 要求和 PR 声明。
-4. 每种卡在相同环境分别记录当前 `community/master` 和拟合入结果。与基线相同的失败不记成该 PR 的回归。
-5. 按文末模板发评论。同一算子有多份 PR 时，每份都写对照关系和唯一候选。
+3. 按「获取 PR 代码与干净基线」拿到待审净增量，再按改动类型套对应清单。
+4. 按下表确定受影响的卡型和能力。运行时变更在对应真机上全量安装，回归该卡已有能力，逐算子实测精度、性能和显存，核对仓库标准、Issue 要求和 PR 声明。
+5. 每种卡在相同环境分别记录当前 `community/master` 和拟合入结果。与基线相同的失败不记成该 PR 的回归。
+6. 按文末模板发评论。同一算子有多份 PR 时，每份都写对照关系和唯一候选。
+
+## 获取 PR 代码与干净基线
+
+- 无 `gh` CLI 时，用 merge-requests ref 拉取 PR head：`git fetch <upstream> refs/merge-requests/{编号}/head:refs/remotes/pr-{编号}`。merge ref（`.../merge`）可辅助判断可合并性。
+- 在干净基线上验证，不用作者分支的本地漂移状态：`git fetch <upstream> master && git worktree add --detach <dir> <upstream>/master`，在该工作区合并 PR head。需要在容器内跑 NPU 时，worktree 放到容器可访问的路径下。
+- **只审净增量，但区分「分支差异」与「最终合入增量」**：先用三点 diff `git diff <upstream>/master...pr-head`（对比 merge-base）做初审；两点 diff 会把 master 新增内容整体倒退，得出错误结论。PR 早期改动可能已被 squash 进 master——此时三点 diff 仍会同时列出早期改动 A 与新增 B，直接应用补丁会报文件已存在，而实际合入相对 master 只新增 B。终审用 `git merge-tree --write-tree <master> <pr-head>` 或干净 worktree 做实际合并，比较合并结果与最新 master 的差异，以该结果为准。
+- 基线在检视期间可能前进：发结论前重新 `git fetch`，同时核对 master 与 PR head 两端的 SHA——只看 merge-base 是否变化会漏掉目标分支上的更新。
 
 ## 对照 Issue 验收要求
 
@@ -72,6 +82,13 @@ description: >-
 - **共享路径。** `setup.py`、`pybind_extensions.py`、`local_pkg.py`、`build.sh`、`config.py`、公共 `conftest.py`、`og_aclnn_decls.h` 会影响全部现有算子。新算子自身通过不能抵消这类改动。
 - **对外接口。** 公开名用蛇形，不加 `npu_` 前缀。自定义反向的函数式 API 走 `autograd.Function.apply`。对外语义、约束或支持矩阵变更时，`docs/zh` 与 `docs/en` 的 `op_list`、`api_list` 成对更新。支持矩阵只写已验证范围。同步检查对应 README，AscendC 还须核对 `ascendc/README.md`。
 - **数值与资源。** 覆盖 autograd、混合 dtype、高维、非连续、空输入和错误 device。启动前校验 dtype、device、shape。`.contiguous()` 的临时张量在调用期间不能析构。`aclTensor` 要释放。流同步返回值要检查。
+- **测试落点（按测试类型列实际入口）。** 死测试指没有任何入口的用例，判定前先按下表核对：
+  - CI（LLT `llt_action.yml`）：`pytest tests/triton`、`pytest tests/composite`、`pytest tests/host`（`host_report_tools_ut` 步骤）。
+  - 本地 `bash build.sh -u`（`scripts/run_tests.py`）：`tests/triton`、`tests/composite`（不含 `tests/host`）。
+  - `bash build.sh --install` 安装冒烟（`run_whl_smoke`）：`tests/test_oil_gas_ops_prospect_whl.py`。
+  - `tests/` 根级其余 `test_*.py`：未接入上述自动化入口（仍可单独运行）。
+  新建测试目录或用例时，至少接入一个入口并在 `tests/README.md` 写明属于哪类；仅接 CI 而不进 `-u` 的目录（如 `tests/host`）属「仅 CI 执行」，不算死测试，但本地全量自检覆盖不到，评审时需注明。
+- **文档一致性（计数先核对各表统计口径）。** README 接口表按「常用接口」口径列出（表前声明完整清单见 `op_list`），不必与 `op_list` 行数一致——总数相同也可能覆盖不同算子，按后端和名称逐项核对：AscendC 的 `ascendc/operators/` 目录名对照 `manifest.tsv` 目录名，manifest 的 OpType 对照 `op_list` 的 AscendC 子集；`op_list` 按 Triton / Composite 子集互相对照；`README.md` 与 `README_en.md` 互相核对，并确认所列常用接口均出现在 `op_list` 完整清单中；`docs/zh` 与 `docs/en` 成对。`tests/opensource_gates.py` 只校验文件与关键词，不含计数校验，不能作为计数依据。许可证头跑 `bash scripts/check_license_header.sh`。行为变更补 `CHANGELOG.md`（`### Fixed` / `### Added`）。
 - **一份实现。** 同一算子或同一 Issue 只合入一份 PR。
 - **CI。** 核对最新提交对应的编译、静态检查、UT 和日志，标明流水线链接与结果。单列全量 UT 是否全部通过、日志是否含 ERROR，区分基线问题和本次新增失败。门禁失败、合规失败或 AI 声明不合规，不建议合入。优化 PR 给出优化前后的性能对比。
 - **合入审批。** 按 `CONTRIBUTING.md` 核对至少两名 Committer 的检视记录及分别给出的 `/lgtm` 和 `/approve`。技术结论和待办审批分开写，不能用检视建议代替正式审批。
@@ -86,6 +103,25 @@ A2 / 910B 历史基线中需先复跑的项：`example_conv3d_gelu`、`conv3d_ge
 | 缺陷修复 | 核对 `Bug-Report`。写明 shape、dtype、调用方式、CANN、SOC、`torch` / `torch_npu` 版本、期望值和实际误差。回归该算子和相邻算子 |
 | 设计文档 | 没有实现和对应卡型的真机证据不能单独合入。文档中的数字要能在真机复核，并关联本仓 Issue |
 | CI 或构建 | 必须关联 Issue，并确认原有门禁仍然有效 |
+
+## 登记闭环（各后端通用）
+
+新算子或测试除后端交付清单外，还要逐项核对登记点，漏一处就会静默缺行或死测试：
+
+| 登记点 | 何时需要 |
+|---|---|
+| `ascendc/operators/manifest.tsv`、`og_aclnn_decls.h`、`ascendc/pybind/csrc/<op>/` | AscendC |
+| `ascendc/README.md`、`ascendc/pybind/README.md` | AscendC |
+| `ascendc/pybind_extensions.py` 的 `_PYBIND_FAMILY_OPERATORS` | AscendC 多算子共用扩展 |
+| `setup.py` 的 `packages` / `package_dir`（按需核对 `exclude_package_data`，后者只控制数据文件排除） | Triton / Composite |
+| `scripts/local_pkg.py` | Triton / Composite（源码树导入；Composite 算子自动发现） |
+| `tests/suites.json`（`st` / `npu_python` / `examples`） | 有对应测试 |
+| `triton-ascend/tools/aot_compile_check.py` | Triton 每个 kernel 分支 |
+| `scripts/opensource_report.py` | 要进开源测试报告的算子（隐藏漏项：报告会静默少一行） |
+| `tests/opensource_gates.py`、`tests/README.md`、`tests/test_oil_gas_ops_prospect_whl.py` | 文档关键词、测试分类表、whl 导入冒烟 |
+| `CHANGELOG.md` | 新增 / 行为变更 / 缺陷修复 |
+
+核对方式分两层：先 `grep -rn "<算子名>" <上述文件>` 做定位；**grep 不命中不等于未登记**——`scripts/local_pkg.py` 的 Composite 自动发现不写算子名（`setup.py` 中 `packages` / `package_dir` / `exclude_package_data` 是可 grep 到的显式登记）。最终以实际导入（`from oil_gas_ops_prospect import <op>`）、构建（`build.sh --install` 出包，wheel 核对 `packages` 与 `package_dir` 源码映射）、套件收集（`-u` / CI 执行到）与报告输出（`--opensource-report` 含该行）四项结果判定。
 
 ## AscendC
 
@@ -113,6 +149,23 @@ A2 / 910B 历史基线中需先复跑的项：`example_conv3d_gelu`、`conv3d_ge
 - 交付 `composite-torch/<family>/`、`tests/composite/<family>/`，并在 `setup.py` 登记。
 - CPU 语义用 `bash build.sh -u --composite`。
 - NPU 只验收 `op_list` 写明的支持矩阵。重点看广播、高维、混合 dtype、反向和视图。
+
+## 常见代码陷阱（检查点，非单独否决项）
+
+- **autograd 断图**：`float(...)` / `.item()` / `torch.tensor(...)` 重建中间量会断图；空张量、标量分支也要保留 grad；dtype 不降级。
+- **dtype view**：`tensor.view(torch.float32)` 要求 `dim>=1`，0-dim 先 `reshape(-1)`。
+- **NPU 告警**：`torch.empty_like` 可能触发 internal-format 告警且行为不稳，优先 `torch.empty(shape, dtype, device)`。
+- **回退**：按算子声明的支持范围逐个检查——各算子支持的 dtype 与规模不同（如 `Complex64Mul` 仅 `complex64`，`FusedBiasSoftmax` 支持 fp16/bf16）。结合 `op_list` 支持矩阵与 `REQUIRE_*` 强制开关，判断给定输入应走自定义实现、回退还是报错；宽泛 `except` 不得吞掉真实错误。
+- **全局缓存**：自检、权重、预热缓存要按 device/dtype/shape/关键参数区分，不要用单一布尔缓存异构配置。
+- **CANN 陷阱（按算子与版本限定）**：`ACLNN_CACHE_LIMIT=0` 仅适用于确有跨 shape 复用问题的算子与 CANN 版本组合——如 `Conv3DGelu` 在 CANN 9 上须在 import torch 前设 `ACLNN_CACHE_LIMIT=0`；其它算子（如 `Complex64Mul` 性能测试）明确保留默认缓存，统一关闭会改变小 shape 下 PyTorch 标杆的耗时。核对时记录标杆与自定义实现两侧各自的缓存设置。
+
+## 再次检视（意见修复后）
+
+1. 拉最新 diff，对比上一轮意见逐条标注：已修复 / 部分修复 / 未修复 / 明确不改（是否可接受）。
+2. 只看增量：作者 rebase 后，直接 `git diff <上一版head>..<新head>` 会混入上游改动；应同时对照两版各自的基线与最新拟合入结果，把上游修改与 PR 夹带的改动区分开。
+3. 缺陷修复类做「旧 vs 新」行为探针：把新测试放到未修复代码上跑，应复现旧错误（旧错/新对），不能只看新测试通过。
+4. 确认新测试落在会被收集的路径，且用例数确实增加。
+5. 不要因为「作者改了」就放行，仍按结论四档给出判定。
 
 ## 结论
 
