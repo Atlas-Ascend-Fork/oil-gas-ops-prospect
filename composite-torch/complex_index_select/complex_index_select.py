@@ -73,6 +73,15 @@ def _flat_ok(z: torch.Tensor, dim: int) -> bool:
     return z.is_contiguous() and dim < z.dim() - 1
 
 
+def _flat_real(z: torch.Tensor) -> torch.Tensor:
+    """将连续复数张量的末维展开为相邻的实虚分量。"""
+    z = z.resolve_neg()
+    if z.stride(-1) == 1:
+        return z.view(_real_dtype(z.dtype))
+    # 长度为 1 的末维可以有非单位步长，contiguous() 不会将其改为 1。
+    return torch.view_as_real(z).flatten(-2)
+
+
 class _ComplexIndexSelectFunction(Function):
     """复数 ``index_select`` 的自定义前向 / 反向。"""
 
@@ -86,7 +95,7 @@ class _ComplexIndexSelectFunction(Function):
 
         z = z.resolve_conj()
         if ctx.flat:
-            out = torch.index_select(z.view(_real_dtype(z.dtype)), dim, index)
+            out = torch.index_select(_flat_real(z), dim, index)
             return out.view(z.dtype)
         return torch.complex(
             z.real.index_select(dim, index), z.imag.index_select(dim, index)
@@ -106,7 +115,7 @@ class _ComplexIndexSelectFunction(Function):
             # 下游 .conj() 回流的梯度带 conj 位：contiguous() 不消该位，
             # .view 会拒绝 conjugate view，先 resolve_conj 物化（无 conj 位
             # 时为 no-op）；real/imag 路径经 .real/.imag 自动物化，不受影响。
-            gf = grad_output.resolve_conj().contiguous().view(real_dtype)
+            gf = _flat_real(grad_output.resolve_conj().contiguous())
             f32_shape = ctx.src_shape[:-1] + (ctx.src_shape[-1] * 2,)
             gz = torch.zeros(f32_shape, dtype=real_dtype,
                              device=grad_output.device)

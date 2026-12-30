@@ -112,6 +112,26 @@ def _backward_case(device, dtype, shape, dim, m, dup=False):
     return dev_g.cpu(), cpu_g, dtype
 
 
+@pytest.mark.parametrize("device", ["cpu", pytest.param("npu", marks=npu_only)])
+@pytest.mark.parametrize("dtype", _DTYPES)
+@pytest.mark.parametrize("transpose_input", [True, False])
+def test_singleton_last_stride(device, dtype, transpose_input):
+    """末维长度为 1 时，输入或上游梯度可以连续但末维步长不为 1。"""
+    row = torch.tensor([[1 + 2j, 3 + 4j, 5 + 6j]], dtype=dtype, device=device)
+    column = row.t()
+    assert column.is_contiguous() and column.stride(-1) != 1
+    z = (column if transpose_input else row.reshape(3, 1)).requires_grad_()
+    seed = row.reshape(3, 1) if transpose_input else column
+    index = torch.tensor([2, 0, 2], device=device)
+    cpu_z = z.detach().cpu().requires_grad_()
+    expected = torch.index_select(cpu_z, 0, index.cpu())
+    actual = complex_index_select(z, 0, index)
+    torch.testing.assert_close(actual.cpu(), expected, rtol=0, atol=0)
+    grad = torch.autograd.grad(actual, z, seed)[0]
+    reference = torch.autograd.grad(expected, cpu_z, seed.cpu())[0]
+    torch.testing.assert_close(grad.cpu(), reference, rtol=0, atol=0)
+
+
 class TestCPUForward:
     @pytest.mark.parametrize("dtype", _DTYPES)
     @pytest.mark.parametrize("case", _CASES)
