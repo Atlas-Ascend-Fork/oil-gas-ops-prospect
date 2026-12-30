@@ -32,10 +32,12 @@
 | `ROIAlignRotatedGrad` | AscendC | `aclnnROIAlignRotatedGrad`（反向由 `roi_align_rotated` 的 autograd 调用） | [`ascendc/operators/roi_align_rotated_grad/`](../../ascendc/operators/roi_align_rotated_grad/) | `ROIAlignRotated` 的反向 | `float32` / `ND` | Ascend 910B |
 | `SwapAlign2Nat` | AscendC | `aclnnSwapAlign2Nat` / `swap_align2nat` | [`ascendc/operators/swap_align2nat/`](../../ascendc/operators/swap_align2nat/) | TensorMask SwapAlign2Nat：16 点四维线性插值 | `float32` / `ND` | Ascend 910B |
 | `SwapAlign2NatGrad` | AscendC | `aclnnSwapAlign2NatGrad`（反向由 `swap_align2nat` 的 autograd 调用） | [`ascendc/operators/swap_align2nat_grad/`](../../ascendc/operators/swap_align2nat_grad/) | `SwapAlign2Nat` 的反向 | `float32` / `ND` | Ascend 910B |
-| `real_rfft` | Triton-Ascend | `oil_gas_ops_prospect.real_fft.real_rfft` | [`triton-ascend/real_fft/`](../../triton-ascend/real_fft/) | 实数正向 FFT：`x → (xr, xi)` | NPU kernel 为 `float32` | Ascend 910B |
-| `real_irfft` | Triton-Ascend | `oil_gas_ops_prospect.real_fft.real_irfft` | [`triton-ascend/real_fft/`](../../triton-ascend/real_fft/) | 半谱重建实数：`(xr, xi), n → y` | NPU kernel 为 `float32` | Ascend 910B |
-| `real_rfft2` | Triton-Ascend | `oil_gas_ops_prospect.real_fft.real_rfft2` | [`triton-ascend/real_fft/`](../../triton-ascend/real_fft/) | 二维实数正向 FFT：`x → (xr, xi)`（组合接口，无新 kernel） | NPU kernel 为 `float32` | Ascend 910B |
-| `real_irfft2` | Triton-Ascend | `oil_gas_ops_prospect.real_fft.real_irfft2` | [`triton-ascend/real_fft/`](../../triton-ascend/real_fft/) | 二维半谱重建实数：`(xr, xi), s → y`（组合接口，无新 kernel） | NPU kernel 为 `float32` | Ascend 910B |
+| `real_rfft` | Triton-Ascend | `oil_gas_ops_prospect.real_fft.real_rfft` | [`triton-ascend/real_fft/`](../../triton-ascend/real_fft/) | 实数正向 FFT：`x → (xr, xi)` | NPU kernel 为 `float32` | Ascend 910B / A3 |
+| `real_irfft` | Triton-Ascend | `oil_gas_ops_prospect.real_fft.real_irfft` | [`triton-ascend/real_fft/`](../../triton-ascend/real_fft/) | 半谱重建实数：`(xr, xi), n → y` | NPU kernel 为 `float32` | Ascend 910B / A3 |
+| `real_rfft2` | Triton-Ascend | `oil_gas_ops_prospect.real_fft.real_rfft2` | [`triton-ascend/real_fft/`](../../triton-ascend/real_fft/) | 二维实数正向 FFT：`x → (xr, xi)` | NPU kernel 为 `float32` | Ascend 910B / A3 |
+| `real_irfft2` | Triton-Ascend | `oil_gas_ops_prospect.real_fft.real_irfft2` | [`triton-ascend/real_fft/`](../../triton-ascend/real_fft/) | 二维半谱重建实数：`(xr, xi), s → y` | NPU kernel 为 `float32` | Ascend 910B / A3 |
+| `real_rfft3` | Triton-Ascend | `oil_gas_ops_prospect.real_fft.real_rfft3` | [`triton-ascend/real_fft/`](../../triton-ascend/real_fft/) | 三维实数正向 FFT | `float32` | Ascend 910B / A3 |
+| `real_irfft3` | Triton-Ascend | `oil_gas_ops_prospect.real_fft.real_irfft3` | [`triton-ascend/real_fft/`](../../triton-ascend/real_fft/) | 三维实数逆 FFT | `float32` | Ascend 910B / A3 |
 | `complex_reciprocal` | Triton-Ascend | `oil_gas_ops_prospect.complex_reciprocal.complex_reciprocal` | [`triton-ascend/complex_reciprocal/`](../../triton-ascend/complex_reciprocal/) | 复数倒数 `1/z`（`z` 或 `xr, xi`） | NPU kernel 为 `complex64` | Ascend 910B |
 | `complex_exp` | Triton-Ascend | `oil_gas_ops_prospect.complex_exp.complex_exp` | [`triton-ascend/complex_exp/`](../../triton-ascend/complex_exp/) | 复数指数 `e^z` | NPU kernel 为 `complex64` | Ascend 910B |
 | `interpolate` | Triton-Ascend | `oil_gas_ops_prospect.interpolate.interpolate` | [`triton-ascend/interpolate/`](../../triton-ascend/interpolate/) | 2D/3D 线性插值；5D fp32 走 Cube GEMM，4D 走原生 | 5D `float32`；4D 由原生实现支持 | Ascend 910B / 910C (`Ascend910_9382`) |
@@ -733,7 +735,7 @@ y[t] = \sum_{k=0}^{n//2} \bigl( X_r[k]\,\mathrm{irfft\_cos}[t,k] - X_i[k]\,\math
 
 ### real_rfft2
 
-二维实数正向 FFT。**组合接口**：不引入新 kernel，语义与 `torch.fft.rfft2` 一致，返回半谱的实部、虚部两个实数张量。
+二维实数正向 FFT。A2 与 A3 都使用融合复数轴内核，语义与 `torch.fft.rfft2` 一致，返回半谱的实部、虚部两个实数张量。
 
 #### 数学定义
 
@@ -743,14 +745,7 @@ X[k_1,k_2] = \sum_{t_1}\sum_{t_2} x[t_1,t_2]\, e^{-2\pi i (k_1 t_1/h + k_2 t_2/w
 
 与 `torch.fft.rfft2(x, dim=(d_1,d_2), norm=norm)` 等价；`d_2` 轴输出长度 \(w//2+1\)，`d_1` 轴保持全谱长度。
 
-实现基于两个只要求「实序列 FFT」的恒等式，全部落在已有的一维 `real_rfft` 上：
-
-\[
-\mathrm{FFT}(a+ib) = \mathrm{FFT}(a) + i\,\mathrm{FFT}(b),\qquad
-\mathrm{IFFT_{ortho}}(z) = \overline{\mathrm{FFT_{ortho}}(\bar z)}
-\]
-
-一维 `real_rfft` 只给半谱，进入恒等式前按 \(X[n-k]=\overline{X[k]}\) 补成全谱，补全长度 \(n-(n//2+1)\)。
+NPU 路径先在半谱轴做一维实数变换，再对其余轴调用复数 DFT kernel。A2 与 A3 共用 128/256 点末轴特化、对齐布局和 resident 复数轴。A3 另有平面融合、packed 蝶形和体积路径，这些路径不在 A2 上启用。
 
 #### 输入输出
 
@@ -770,11 +765,10 @@ X[k_1,k_2] = \sum_{t_1}\sum_{t_2} x[t_1,t_2]\, e^{-2\pi i (k_1 t_1/h + k_2 t_2/w
 - `s` 的裁断/零填充语义与 `torch.fft` 一致。
 - 非 NPU / Triton 不可用 / 非 `float32` 时回退 `torch.fft.rfft2`。
 - 内部按 `ortho` 计算，`backward` 通过整体乘 \(\sqrt{hw}\) 换算。
-- 非末轴且长度超过内部阈值（320）时先把轴搬到末轴，避免 strided kernel 编译失败；
-  末轴做半谱补全前也会先把该轴搬到 0，避开 910B 上 stride-1 `flip` 的慢路径。
-- 组合实现 kernel 数多于原生。910B2 实测按行数 `numel/(h*w)` 分档：行数 ≲64 时慢 3~5 倍，
-  约 256 行起反超（N=288 时 1.30×、N=576 时 1.17×）。收益来自实数输出表示与连续布局，
-  不是变换本身更快；详见 [`triton-ascend/real_fft/README.md`](../../triton-ascend/real_fft/README.md)。
+- 非末轴且长度超过内部阈值（320）时先把轴搬到末轴，避免 strided kernel 编译失败。
+- 910B2 上融合路径相对同卡 `torch.fft.rfft2`：`[1,128,128,128]` 正向约 2.24×、逆向约 3.35×；
+  `[1,35,128,128,128]` 正向约 6.61×。相对 master 组合路径，这两项正向分别约 10.57× 和 5.01×。
+  详见 [`triton-ascend/real_fft/README.md`](../../triton-ascend/real_fft/README.md)。
 - 支持 autograd。
 
 ---
@@ -785,7 +779,7 @@ X[k_1,k_2] = \sum_{t_1}\sum_{t_2} x[t_1,t_2]\, e^{-2\pi i (k_1 t_1/h + k_2 t_2/w
 
 #### 数学定义
 
-按相反顺序组合：先在 `dim[0]` 上做完整复数逆（共轭反转 + 一次正向 + 共轭），再在 `dim[1]` 上做一维 `real_irfft`。`backward` 归一化通过除以 \(\sqrt{hw}\) 换算。
+按相反顺序执行：先在其余轴做复数逆变换，再在半谱轴做一维 `real_irfft`。`backward` 归一化通过除以 \(\sqrt{hw}\) 换算。
 
 #### 输入输出
 
@@ -807,6 +801,12 @@ X[k_1,k_2] = \sum_{t_1}\sum_{t_2} x[t_1,t_2]\, e^{-2\pi i (k_1 t_1/h + k_2 t_2/w
 - 支持 autograd。
 
 实现与调试用法详见 [`triton-ascend/real_fft/README.md`](../../triton-ascend/real_fft/README.md)。
+
+---
+
+### real_rfft3 / real_irfft3
+
+三维实数正向与逆向变换对应 `torch.fft.rfftn` 和 `torch.fft.irfftn`。`dim` 指定三个互异轴，`s` 按轴序指定长度，可裁剪或补零。仅 `dim[-1]` 保留半谱，正向返回分离的实部和虚部。奇数长度逆变换须提供 `s`。支持 `backward` 和 `ortho`。A3 上已验证 `float32` 输入的 128³ 与 128 × 256 × 256 全部六种轴序。910B2 上已验证 128³、128 × 256 × 256 的代表轴序，以及 `[1,35,128,128,128]`。
 
 ---
 

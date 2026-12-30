@@ -21,7 +21,7 @@ oil_gas_ops_prospect
 ├── seismic_time_power_gain # seismic_time_power_gain, torch_seismic_time_power_gain
 ├── swap_align2nat        # swap_align2nat, SwapAlign2Nat, torch_swap_align2nat
 ├── spectral_whitening_smooth # spectral_whitening_smooth, torch_spectral_whitening_smooth
-├── real_fft              # real_rfft, real_irfft, real_rfft2, real_irfft2, make_basis
+├── real_fft              # real_rfft, real_irfft, real_rfft2, real_irfft2, real_rfft3, real_irfft3, make_basis
 ├── trace_agc_rms         # trace_agc_rms, torch_trace_agc_rms
 ├── complex_reciprocal    # complex_reciprocal (either z or xr, xi)
 ├── trace_linear_detrend  # trace_linear_detrend, torch_trace_linear_detrend
@@ -526,7 +526,7 @@ Two-dimensional real forward FFT, semantically identical to `torch.fft.rfft2(x, 
 | `norm` | `str` | `"backward"` (default, matching the torch default) or `"ortho"` |
 | `block_n`, `block_m`, `block_k` | `int` or `None` | tiling parameters forwarded to the 1-D kernels |
 
-The implementation composes `real_rfft` into a 2-D transform (linearity + conjugate reversal + Hermitian completion) and adds no new kernel. When not on an NPU, when Triton is unavailable, or when the input is not `float32`, it falls back to `torch.fft.rfft2`.
+Both A2 and A3 use a fused complex-axis kernel. A3 plane fusion, packed butterflies and volume paths stay A3-only. When not on an NPU, when Triton is unavailable, or when the input is not `float32`, it falls back to `torch.fft.rfft2`.
 
 ### `real_irfft2`
 
@@ -556,6 +556,17 @@ Two-dimensional real inverse FFT: rebuilds a real tensor from the half-spectrum 
 | `block_k`, `block_m`, `block_n` | `int` or `None` | tiling parameters forwarded to the 1-D kernels |
 
 For non-last-axis transforms of large length, `real_rfft2` / `real_irfft2` move the axis to last internally (an on-device transpose), so callers do not need to know the compile-time length limit of the 1-D kernels.
+
+### `real_rfft3` / `real_irfft3`
+
+```python
+from oil_gas_ops_prospect.real_fft import real_rfft3, real_irfft3
+
+xr, xi = real_rfft3(x, s=None, dim=(-3, -2, -1), norm="backward")
+y = real_irfft3(xr, xi, s=x.shape[-3:], dim=(-3, -2, -1), norm="backward")
+```
+
+The 3D transforms match `torch.fft.rfftn` and `torch.fft.irfftn` on three distinct axes. The lengths in `s` specify truncation or zero padding in axis order. Only `dim[-1]` has a half spectrum. The forward transform returns separate real and imaginary tensors. Specify `s` to reconstruct odd lengths. Both `backward` and `ortho` are supported. All six axis orders were tested on A3 with `float32` inputs of shape 128³ and 128 × 256 × 256. On 910B2, representative axis orders of 128³ and 128 × 256 × 256, plus `[1,35,128,128,128]`, were verified.
 
 ### `make_basis`
 

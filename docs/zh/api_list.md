@@ -21,7 +21,7 @@ oil_gas_ops_prospect
 ├── seismic_time_power_gain # seismic_time_power_gain, torch_seismic_time_power_gain
 ├── swap_align2nat        # swap_align2nat, SwapAlign2Nat, torch_swap_align2nat
 ├── spectral_whitening_smooth # spectral_whitening_smooth, torch_spectral_whitening_smooth
-├── real_fft              # real_rfft, real_irfft, real_rfft2, real_irfft2, make_basis
+├── real_fft              # real_rfft, real_irfft, real_rfft2, real_irfft2, real_rfft3, real_irfft3, make_basis
 ├── trace_agc_rms         # trace_agc_rms, torch_trace_agc_rms
 ├── complex_reciprocal   # complex_reciprocal（z 或 xr, xi 两种形式）
 ├── trace_linear_detrend  # trace_linear_detrend, torch_trace_linear_detrend
@@ -526,7 +526,7 @@ def real_rfft2(
 | `norm` | `str` | `"backward"`（默认，与 torch 默认一致）或 `"ortho"` |
 | `block_n`、`block_m`、`block_k` | `int` 或 `None` | 透传给一维 kernel 的分块参数 |
 
-实现是把 `real_rfft` 组合成二维变换（线性 + 共轭反转 + Hermitian 补全），不引入新 kernel。非 NPU、Triton 不可用或输入不是 `float32` 时回退 `torch.fft.rfft2`。
+A2 与 A3 都使用融合复数轴内核。A3 另有平面融合、packed 蝶形和体积路径，这些路径不在 A2 上启用。非 NPU、Triton 不可用或输入不是 `float32` 时回退 `torch.fft.rfft2`。
 
 ### `real_irfft2`
 
@@ -556,6 +556,17 @@ def real_irfft2(
 | `block_k`、`block_m`、`block_n` | `int` 或 `None` | 透传给一维 kernel 的分块参数 |
 
 非末轴且变换长度较大时，`real_rfft2` / `real_irfft2` 内部会把轴搬到末轴（设备内 transpose），调用方不需要感知一维 kernel 的编译长度上限。
+
+### `real_rfft3` / `real_irfft3`
+
+```python
+from oil_gas_ops_prospect.real_fft import real_rfft3, real_irfft3
+
+xr, xi = real_rfft3(x, s=None, dim=(-3, -2, -1), norm="backward")
+y = real_irfft3(xr, xi, s=x.shape[-3:], dim=(-3, -2, -1), norm="backward")
+```
+
+三维实数正向与逆向变换对应 `torch.fft.rfftn` 和 `torch.fft.irfftn`。`dim` 指定三个互异轴，`s` 按轴序指定长度，可裁剪或补零。仅 `dim[-1]` 保留半谱，正向返回分离的实部和虚部。奇数长度逆变换须提供 `s`。支持 `backward` 和 `ortho`。A3 上已验证 `float32` 输入的 128³ 与 128 × 256 × 256 全部六种轴序。910B2 上已验证 128³、128 × 256 × 256 的代表轴序，以及 `[1,35,128,128,128]`。
 
 ### `make_basis`
 

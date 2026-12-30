@@ -13,33 +13,14 @@
 # limitations under the License.
 # -----------------------------------------------------------------------------------------------------------
 
-"""二维实数 FFT：``real_rfft2`` / ``real_irfft2``。
+"""二维与三维实数 FFT，半谱轴为 dim[-1]，实部与虚部分开存储。
 
-本模块不引入新的 Triton kernel，而是把已有的 1-D ``real_rfft`` / ``real_irfft``
-组合成二维变换，语义对齐 ``torch.fft.rfft2`` / ``torch.fft.irfft2``。返回值与
-一维入口一致：实部、虚部两个实数张量，不构造 complex dtype（NPU 上复数 kernel
-支持有限）。
+NPU 上的二维和三维路径使用一个实数变换，再对其余每个轴各调用一次复数
+DFT kernel。逆变换按相反顺序进行。复数基包含归一化系数。相邻的
+128/256 点轴走末轴特化和对齐布局。A3 另有平面融合、蝶形 packed 和
+256³/512³ 体积路径；这些路径不在 A2 上启用。
 
-组合依赖两个恒等式，二者都只要求「实序列的 FFT」：
-
-    FFT(a + i b) = FFT(a) + i FFT(b)                  线性
-    IFFT_ortho(z) = conj( FFT_ortho( conj(z) ) )       共轭反转（ortho 归一化下不除 n）
-
-``real_rfft`` 只返回半谱（长度 ``n//2+1``），所以进入恒等式之前先按
-``X[n-k] = conj(X[k])`` 补成全谱，补全长度为 ``n - (n//2+1)``。
-
-变换顺序与 ``rfft2`` 一致：正向先在 ``dim[1]``（半谱轴）做实数 FFT，再在
-``dim[0]`` 做完整复数 FFT；反向逆序执行。内部一律按 ``norm="ortho"`` 计算
-（这是 1-D 算子唯一支持的归一化），``norm="backward"`` 通过整体乘/除
-``sqrt(h*w)`` 换算：
-
-    rfft2  backward = ortho * sqrt(h*w)
-    irfft2 backward = ortho / sqrt(h*w)
-
-一维算子沿非末轴时走 strided kernel，变换长度较大时该 kernel 编译会失败
-（实测边界在 336/352 之间）。因此本模块在长度超过 ``_AXIS_TRANSPOSE_MIN_N``
-时先把轴搬到末轴（设备内 transpose）。这层兜底对正向、反向一致内置，调用方
-不需要感知；``_AXIS_TRANSPOSE_MIN_N`` 是内部常量，不暴露环境变量。
+分离式二维实现保留给代数自检，公开 NPU 接口不再走该路径。
 
 非 NPU、Triton 不可用或输入不是 ``float32`` 时回退到 ``torch.fft``，便于在
 CPU 上做精度自检。
@@ -53,29 +34,50 @@ from typing import Sequence
 import torch
 import torch.nn.functional as F
 
-from .triton_fft_real import _has_triton, _is_npu_tensor, real_irfft, real_rfft
+from .triton_fft_real import (
+    _AXIS_TRANSPOSE_MIN_N,
+    _ComplexAxis,
+    _real_rows,
+    _plan_key,
+    _recording,
+    _complex_axis,
+    _exchange_planes,
+    _folded_volume_plane,
+    _pad_spectrum,
+    _inverse_packed_256,
+    _pack_volume,
+    _volume_compiler,
+    _dual_volume_256,
+    _volume_complex,
+    _volume_real,
+    _fused_plane,
+    _fold_real,
+    _split_last,
+    _to_first,
+    _has_triton,
+    _is_a3,
+    _legacy_compiler,
+    _is_npu_tensor,
+    real_irfft,
+    real_rfft,
+)
 
-__all__ = ["real_rfft2", "real_irfft2"]
-
-# 非末轴 1-D 变换超过此长度时先把轴搬到末轴。strided（非末轴）kernel 在更大的
-# 变换长度上会 cbuf overflow 编译失败，末轴 kernel 在同一长度上正确。
-_AXIS_TRANSPOSE_MIN_N = 320
-
+__all__ = ["real_rfft2", "real_irfft2", "real_rfft3", "real_irfft3"]
 
 # ---------------------------------------------------------------------------------------------
 # 参数校验与 shape 处理
 # ---------------------------------------------------------------------------------------------
 
-def _resolve_dims(dim, ndim: int) -> tuple[int, int]:
-    """把 ``dim`` 归一化成两个非负、互不相同的轴下标。"""
+def _resolve_dims(dim, ndim: int, rank=2) -> tuple[int, ...]:
+    """把 ``dim`` 归一化成非负、互不相同的轴下标。"""
     if isinstance(dim, int):
-        raise TypeError(f"dim must be a 2-element sequence of ints, got {dim!r}")
+        raise TypeError(f"dim must be a {rank}-element sequence of ints, got {dim!r}")
     try:
         dims = tuple(dim)
     except TypeError:
-        raise TypeError(f"dim must be a 2-element sequence of ints, got {dim!r}") from None
-    if len(dims) != 2:
-        raise ValueError(f"dim must have exactly 2 elements, got {dims!r}")
+        raise TypeError(f"dim must be a {rank}-element sequence of ints, got {dim!r}") from None
+    if len(dims) != rank:
+        raise ValueError(f"dim must have exactly {rank} elements, got {dims!r}")
     out: list[int] = []
     for d in dims:
         if not isinstance(d, int):
@@ -83,21 +85,21 @@ def _resolve_dims(dim, ndim: int) -> tuple[int, int]:
         if not -ndim <= d < ndim:
             raise IndexError(f"dim {d} is out of range for a {ndim}-D input")
         out.append(d % ndim)
-    if out[0] == out[1]:
+    if len(set(out)) != rank:
         raise ValueError(f"transform dimensions must be distinct, got {dims!r}")
-    return out[0], out[1]
+    return tuple(out)
 
 
-def _resolve_sizes(s: Sequence[int] | None) -> tuple[int, int] | None:
+def _resolve_sizes(s: Sequence[int] | None, rank=2) -> tuple[int, ...] | None:
     """校验 ``s``。``None`` 表示沿用输入尺寸。"""
     if s is None:
         return None
     sizes = tuple(int(v) for v in s)
-    if len(sizes) != 2:
-        raise ValueError(f"s must have exactly 2 elements, got {sizes!r}")
+    if len(sizes) != rank:
+        raise ValueError(f"s must have exactly {rank} elements, got {sizes!r}")
     if any(v <= 0 for v in sizes):
         raise ValueError(f"s must be strictly positive, got {sizes!r}")
-    return sizes[0], sizes[1]
+    return sizes
 
 
 def _resize_dim(t: torch.Tensor, dim: int, size: int) -> torch.Tensor:
@@ -339,7 +341,7 @@ def real_rfft2(
         # that keeps the gradient dense in both directions.
         return _Rfft2CpuFunction.apply(x.contiguous(), h, w, dim1, dim2, norm)
 
-    return _rfft2_separable(x, dim1, dim2, norm, _rfft_opts(block_n, block_m, block_k))
+    return _transform_axes(x, None, (dim1, dim2), (h, w), norm, _rfft_opts(block_n, block_m, block_k))
 
 
 def real_irfft2(
@@ -406,7 +408,283 @@ def real_irfft2(
             torch.complex(xr, xi), h, w, dim1, dim2, norm
         )
 
-    return _irfft2_separable(
-        xr, xi, h, w, dim1, dim2, norm,
-        _rfft_opts(block_n, block_m, block_k), real_irfft, real_rfft,
-    )
+    if xi.device != xr.device or xi.dtype != xr.dtype:
+        raise ValueError("xr and xi must have the same device and dtype")
+    return _transform_axes(xr, xi, (dim1, dim2), (h, w), norm, _rfft_opts(block_n, block_m, block_k))
+
+
+def _run_sequence(plans, r, i):
+    # Adjacent stages run on the same stream. When shapes agree the last
+    # forward stage can reuse the first stage's now-dead pair of tensors.
+    get_stream = plans[0][-1]
+    stream = get_stream(r.device.index) if get_stream else None
+    scratch = None
+    for j, (runner, basis, shape, pair, inplace, _) in enumerate(plans):
+        if inplace:
+            runner(r, i, *basis, r, i, stream=stream)
+            continue
+        if not pair:
+            out = r.new_empty(shape)
+            runner(r, i, *basis, out, stream=stream)
+            return out
+        if j == 2 and scratch is not None and scratch[0] is not r and scratch[0].shape == shape:
+            a, b = scratch
+        else:
+            a = torch.empty_like(r) if r.shape == shape else r.new_empty(shape)
+            b = torch.empty_like(a)
+        if i is None:
+            runner(r, *basis, a, b, stream=stream)
+            scratch = a, b
+        else:
+            runner(r, i, *basis, a, b, stream=stream)
+        r, i = a, b
+    return r, i
+
+
+_sequences = {}
+_STRIDED_PLANES = {(32, 64, 96), (128, 128, 128)}
+_PLANE_SHAPES = {(128, 128), (32, 64, 96), (8, 144, 144), (128, 128, 128)}
+
+
+def _volume_fft(r, i, dims, n, scale, opts, key):
+    inverse = i is not None
+    if n == 256 and not inverse and len(dims) == 3 and dims[-1] != 2:
+        plans = []
+        token = _recording.set(plans)
+        try:
+            result = _dual_volume_256(r, dims[-1] == 0, scale)
+        finally:
+            _recording.reset(token)
+        if len(plans) == 3:
+            if len(_sequences) >= 64:
+                _sequences.clear()
+            _sequences[key] = plans
+        return result
+    # Avoid a power-of-two plane stride on the real axis. Keep the
+    # swapped layout through the complex stages and restore it only once.
+    swap = dims[-1] == 0
+    if n == 256 and inverse and dims == (2, 0):
+        # Exchange the first two axes while writing the complex inverse.
+        r, i = _volume_complex(r, i, 2, True, scale, swap=True)
+        return _volume_real(r, i, 1, swap=True)
+    if swap and inverse and 1 in dims:
+        r, i = _volume_complex(r, i, 0, True, scale if len(dims) == 2 else 1.0, swap=True)
+        if len(dims) == 3:
+            r, i = _volume_complex(r, i, 2, True, scale)
+        if n == 256:
+            return _volume_real(r, i, 1, swap=True)
+        out = _volume_real(r, i, 1)
+        return _exchange_planes(out)
+    if swap:
+        dims = tuple((1, 0, 2)[d] for d in dims)
+        # The 256-point forward kernel reads axis 0 directly and emits
+        # the same layout as a middle-axis transform on exchanged planes.
+        if n != 256 or inverse:
+            r = _exchange_planes(r)
+        if inverse:
+            i = _exchange_planes(i)
+    axis = dims[-1]
+    if inverse and n == 256 and axis == 2 and 1 in dims:
+        return _inverse_packed_256(r, i, len(dims) == 3, scale)
+    if inverse and n == 512 and axis == 2 and 1 in dims:
+        # In 3D, keep the two radix-4 stages in
+        # panel order until the final real transform restores natural order.
+        if len(dims) == 3:
+            r, i = _volume_complex(*_pack_volume(r, i), 1, True, 1.0, panels=True)
+            r, i = _volume_complex(r, i, 0, True, scale, panels=True)
+            return _volume_real(r, i, 2, panels=True)
+        r, i = _pad_spectrum(r), _pad_spectrum(i)
+    if inverse and n == 512 and dims == (0, 2):
+        r, i = _volume_complex(*_pack_volume(r, i, cross=True), 0, True, scale, panels=True)
+        return _volume_real(r, i, 2, panels=True)
+    if not inverse and n == 512 and dims == (0, 2):
+        return _folded_volume_plane(r, scale, cross=True)
+    if not inverse and n == 256 and dims == (0, 2):
+        # Fold planes 128 apart before the real row DFT. Both stages
+        # keep the same parity split, so no plane transpose is needed.
+        r, i = _real_rows(r, None, n, packed=True, cross=True)
+        return _complex_axis(r, i, 0, False, scale, 129, cross=True)
+    if not inverse and axis == 2 and 1 in dims:
+        if n == 512:
+            return _folded_volume_plane(r, scale, volume=len(dims) == 3)
+        factor = scale if len(dims) == 2 else 1.0
+        r, i = _real_rows(r, None, n, packed=True, volume=len(dims) == 3)
+        r, i = _complex_axis(r, i, 1, False, factor, 129)
+        return (r, i) if len(dims) == 2 else _volume_complex(r, i, 0, False, scale, folded=True, buffers=2)
+    # The last-axis complex transform commutes with a plane butterfly.
+    # Only fold planes when axis 0 will consume the two parity halves.
+    fold = not inverse and n == 256 and axis == 1 and 0 in dims
+    # The 256³ transforms that exchange planes or finish a complex row
+    # pass can use a single workspace slot. Keep (0, 1) on its default.
+    buffers = 1 if n == 256 and not inverse and (swap or 2 in dims) else None
+    if not inverse and n == 512 and not swap and dims == (0, 1):
+        # Keep the real and complex stages on the same 128-column strips.
+        r, i = _volume_real(r, None, 1, striped=True)
+        return _volume_complex(r, i, 0, False, scale, striped=True)
+    if not inverse:
+        if n == 512 or axis == 1:
+            r, i = _volume_real(r, None, axis, fold=fold, swap=swap and n == 256, buffers=buffers)
+        else:
+            r, i = _rfft_1d(r, axis, "ortho", opts)
+    # Full-spectrum axes commute. Finish on axis 0 to combine the
+    # butterfly and the layout restoration for half spectra on axis 0.
+    axes = dims[:-1] if len(dims) == 2 else (2 if axis == 1 else 1, 0)
+    if n == 512 and len(dims) == 3 and axis == 1 and not swap:
+        # Gather each group of 32 rows across planes and keep the half
+        # spectrum outermost until the final Cube restores natural order.
+        r, i = _volume_complex(r, i, 2, inverse, 1.0, swap=True)
+        r, i = _volume_complex(r, i, 0, inverse, scale, from_planes=True)
+        return _volume_real(r, i, 1) if inverse else (r, i)
+    for d in axes:
+        if swap and not inverse and (d == 0 or len(dims) == 2):
+            return _volume_complex(r, i, d, False, scale, swap=True, folded=fold, buffers=buffers)
+        r, i = _volume_complex(r, i, d, inverse, scale if d == axes[-1] else 1.0,
+                               folded=fold and d == 0, buffers=buffers)
+    if inverse:
+        if n == 256 and swap:
+            return _volume_real(r, i, axis, swap=True)
+        out = _volume_real(r, i, axis) if n == 512 or axis == 1 else _irfft_1d(r, i, n, axis, "ortho", opts)
+        return _exchange_planes(out) if swap else out
+    if swap:
+        return _exchange_planes(r), _exchange_planes(i)
+    return r, i
+
+
+def _transform_axes(r, i, dims, sizes, norm, opts):
+    inverse = i is not None
+    scale = 1.0 if norm == "ortho" else math.prod(sizes) ** (-0.5 if inverse else 0.5)
+    grad = torch.is_grad_enabled() and (r.requires_grad or (inverse and i.requires_grad))
+    if grad or any(opts.values()):
+        return _stages(r, i, dims, sizes, scale, opts, False)
+    inputs = (r, i) if inverse else (r,)
+    key = _plan_key(inputs, dims, "sequence", sizes, scale, inverse)
+    if key is None:
+        return _stages(r, i, dims, sizes, scale, opts, False)
+    plans = _sequences.get(key)
+    if plans is not None:
+        return _run_sequence(plans, r, i)
+
+    # Keep volume eligibility checks off the cached path for other shapes.
+    n = sizes[-1]
+    if (r.ndim == 3 and n in (256, 512) and all(v == n for v in sizes)
+            and all(r.size(d) == n for d in range(3) if d != dims[-1])
+            and _volume_compiler() and _is_a3(r.device)):
+        return _volume_fft(r, i, dims, n, scale, opts, key)
+    if dims[-1] != r.ndim - 1 and n > _AXIS_TRANSPOSE_MIN_N:
+        return _stages(r, i, dims, sizes, scale, opts, False)
+
+    # Record only immutable launch descriptors. No user data or stream is
+    # retained. The context-local list keeps concurrent first calls separate.
+    plans = []
+    token = _recording.set(plans)
+    try:
+        aligned = (dims[-1] == r.ndim - 1 and sizes[-1] in (128, 256)
+                   and r.ndim - 2 in dims[:-1] and r.size(-2) in (128, 256))
+        shape = (*r.shape[:-1], sizes[-1])
+        # For 256 columns only the inverse benefits from fusing the two products.
+        strided = dims == (0, 2) and (shape in _STRIDED_PLANES or (inverse and shape == (16, 256, 256)))
+        adjacent = dims[-1] == r.ndim - 1 and r.ndim - 2 in dims[:-1] and shape in _PLANE_SHAPES
+        # Plane fusion, first-axis folding and packed butterflies stay on A3.
+        fused = (strided or adjacent) and not _legacy_compiler() and _is_a3(r.device)
+        if fused:
+            if inverse:
+                if len(dims) == 3:
+                    r, i = _complex_axis(r, i, 0, True, 1.0)
+                result = _fused_plane(r, scale, sizes[-1], i, strided)
+            else:
+                result = _fused_plane(r, scale if len(dims) == 2 else 1.0, sizes[-1], strided=strided)
+                if len(dims) == 3:
+                    result = _complex_axis(*result, 0, False, scale, reuse=True)
+        elif (not inverse and r.shape == (128, 256, 256)
+              and dims[-1] in (0, 1) and not _legacy_compiler() and _is_a3(r.device)):
+            # Fold before the real transform and keep the requested half spectrum.
+            if dims == (2, 1):
+                result = _complex_axis(*_fold_real(r, first=False), 2, False, scale)
+            else:
+                r, i = _fold_real(r, first=True) if 1 in dims else _split_last(r)
+                result = _to_first(r, i, scale if len(dims) == 2 else 1.0, half_first=dims[-1] == 0)
+                if len(dims) == 3:
+                    result = _complex_axis(*result, 2, False, scale)
+        else:
+            result = _stages(r, i, dims, sizes, scale, opts, aligned)
+    finally:
+        _recording.reset(token)
+    if len(plans) == len(dims) - int(fused):
+        if len(_sequences) >= 64:
+            _sequences.clear()
+        _sequences[key] = plans
+    return result
+
+
+def _stages(r, i, dims, sizes, scale, opts, aligned):
+    inverse = i is not None
+    axes = dims[:-1]
+    if aligned:
+        # The full-spectrum axes commute. Put the penultimate dimension
+        # next to the real transform so only one intermediate needs padding.
+        adjacent = r.ndim - 2
+        axes = tuple(d for d in axes if d != adjacent) + (adjacent,)
+    if not inverse:
+        if aligned:
+            # Packed butterflies are A3-only. A2 keeps the padded aligned layout.
+            packed = r.shape == (128, 256, 256) and not _legacy_compiler() and _is_a3(r.device)
+            r, i = _real_rows(r, None, sizes[-1], padded=not packed, packed=packed)
+        else:
+            r, i = _rfft_1d(r, dims[-1], "ortho", opts)
+        axes = axes[::-1]
+    for axis in axes:
+        factor = scale if axis == axes[-1] else 1.0
+        if aligned and axis == adjacent:
+            pitch = sizes[-1] // 2 + (16 if inverse else 1)
+            r, i = _complex_axis(r, i, axis, inverse, factor, pitch)
+        elif torch.is_grad_enabled() and (r.requires_grad or i.requires_grad):
+            r, i = _ComplexAxis.apply(r, i, axis, inverse, factor)
+        else:
+            # Reuse only intermediates produced in this call. The first
+            # complex stage of the inverse still reads caller-owned data.
+            reuse = not inverse or axis != axes[0]
+            r, i = _complex_axis(r, i, axis, inverse, factor, reuse=reuse)
+    if inverse:
+        if aligned:
+            return _real_rows(r, i, sizes[-1], padded=True)
+        return _irfft_1d(r, i, sizes[-1], dims[-1], "ortho", opts)
+    return r, i
+
+
+def _prepare3(x, s, dim, norm, inverse):
+    _check_norm(norm)
+    if x.is_complex():
+        raise TypeError("expected real tensors")
+    dims = _resolve_dims(dim, x.ndim, 3)
+    sizes = _resolve_sizes(s, 3)
+    if sizes is None:
+        sizes = tuple(x.size(d) for d in dims)
+        if inverse:
+            sizes = (*sizes[:-1], 2 * (sizes[-1] - 1))
+        if min(sizes) <= 0:
+            raise ValueError("transform lengths must be positive, pass s explicitly")
+    return dims, sizes
+
+
+def real_rfft3(x: torch.Tensor, s=None, dim=(-3, -2, -1), norm="backward"):
+    """Like torch.fft.rfftn over three axes, returning separate real and imaginary tensors."""
+    dims, sizes = _prepare3(x, s, dim, norm, False)
+    if not _use_npu_path(x):
+        z = torch.fft.rfftn(x, s=sizes, dim=dims, norm=norm)
+        return z.real, z.imag
+    for axis, size in zip(dims, sizes):
+        x = _resize_dim(x, axis, size)
+    return _transform_axes(x, None, dims, sizes, norm, {})
+
+
+def real_irfft3(xr: torch.Tensor, xi: torch.Tensor, s=None, dim=(-3, -2, -1), norm="backward"):
+    """Inverse of real_rfft3. Specify s for odd lengths on the half-spectrum axis."""
+    if xr.shape != xi.shape or xr.device != xi.device or xr.dtype != xi.dtype:
+        raise ValueError("xr and xi must have the same shape, device and dtype")
+    dims, sizes = _prepare3(xr, s, dim, norm, True)
+    if not _use_npu_path(xr):
+        return torch.fft.irfftn(torch.complex(xr, xi), s=sizes, dim=dims, norm=norm)
+    for axis, size in zip(dims, (*sizes[:-1], sizes[-1] // 2 + 1)):
+        xr = _resize_dim(xr, axis, size)
+        xi = _resize_dim(xi, axis, size)
+    return _transform_axes(xr, xi, dims, sizes, norm, {})

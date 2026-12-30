@@ -32,10 +32,12 @@ This repository provides AscendC/CANN OPP, Triton-Ascend and Composite-Torch (pu
 | `ROIAlignRotatedGrad` | AscendC | `aclnnROIAlignRotatedGrad` (backward driven by `roi_align_rotated` autograd) | [`ascendc/operators/roi_align_rotated_grad/`](../../ascendc/operators/roi_align_rotated_grad/) | backward of `ROIAlignRotated` | `float32` / `ND` | Ascend 910B |
 | `SwapAlign2Nat` | AscendC | `aclnnSwapAlign2Nat` / `swap_align2nat` | [`ascendc/operators/swap_align2nat/`](../../ascendc/operators/swap_align2nat/) | TensorMask SwapAlign2Nat: 16-point 4D linear interpolation | `float32` / `ND` | Ascend 910B |
 | `SwapAlign2NatGrad` | AscendC | `aclnnSwapAlign2NatGrad` (backward driven by `swap_align2nat` autograd) | [`ascendc/operators/swap_align2nat_grad/`](../../ascendc/operators/swap_align2nat_grad/) | backward of `SwapAlign2Nat` | `float32` / `ND` | Ascend 910B |
-| `real_rfft` | Triton-Ascend | `oil_gas_ops_prospect.real_fft.real_rfft` | [`triton-ascend/real_fft/`](../../triton-ascend/real_fft/) | real forward FFT: `x → (xr, xi)` | the NPU kernel is `float32` | Ascend 910B |
-| `real_irfft` | Triton-Ascend | `oil_gas_ops_prospect.real_fft.real_irfft` | [`triton-ascend/real_fft/`](../../triton-ascend/real_fft/) | real reconstruction from a half spectrum: `(xr, xi), n → y` | the NPU kernel is `float32` | Ascend 910B |
-| `real_rfft2` | Triton-Ascend | `oil_gas_ops_prospect.real_fft.real_rfft2` | [`triton-ascend/real_fft/`](../../triton-ascend/real_fft/) | 2-D real forward FFT: `x → (xr, xi)` (composed interface, no new kernel) | the NPU kernel is `float32` | Ascend 910B |
-| `real_irfft2` | Triton-Ascend | `oil_gas_ops_prospect.real_fft.real_irfft2` | [`triton-ascend/real_fft/`](../../triton-ascend/real_fft/) | 2-D real reconstruction from a half spectrum: `(xr, xi), s → y` (composed interface, no new kernel) | the NPU kernel is `float32` | Ascend 910B |
+| `real_rfft` | Triton-Ascend | `oil_gas_ops_prospect.real_fft.real_rfft` | [`triton-ascend/real_fft/`](../../triton-ascend/real_fft/) | real forward FFT: `x → (xr, xi)` | the NPU kernel is `float32` | Ascend 910B / A3 |
+| `real_irfft` | Triton-Ascend | `oil_gas_ops_prospect.real_fft.real_irfft` | [`triton-ascend/real_fft/`](../../triton-ascend/real_fft/) | real reconstruction from a half spectrum: `(xr, xi), n → y` | the NPU kernel is `float32` | Ascend 910B / A3 |
+| `real_rfft2` | Triton-Ascend | `oil_gas_ops_prospect.real_fft.real_rfft2` | [`triton-ascend/real_fft/`](../../triton-ascend/real_fft/) | 2-D real forward FFT: `x → (xr, xi)` | the NPU kernel is `float32` | Ascend 910B / A3 |
+| `real_irfft2` | Triton-Ascend | `oil_gas_ops_prospect.real_fft.real_irfft2` | [`triton-ascend/real_fft/`](../../triton-ascend/real_fft/) | 2-D real reconstruction from a half spectrum: `(xr, xi), s → y` | the NPU kernel is `float32` | Ascend 910B / A3 |
+| `real_rfft3` | Triton-Ascend | `oil_gas_ops_prospect.real_fft.real_rfft3` | [`triton-ascend/real_fft/`](../../triton-ascend/real_fft/) | 3D real FFT | `float32` | Ascend 910B / A3 |
+| `real_irfft3` | Triton-Ascend | `oil_gas_ops_prospect.real_fft.real_irfft3` | [`triton-ascend/real_fft/`](../../triton-ascend/real_fft/) | 3D inverse real FFT | `float32` | Ascend 910B / A3 |
 | `complex_reciprocal` | Triton-Ascend | `oil_gas_ops_prospect.complex_reciprocal.complex_reciprocal` | [`triton-ascend/complex_reciprocal/`](../../triton-ascend/complex_reciprocal/) | complex reciprocal `1/z` (`z` or `xr, xi`) | the NPU kernel is `complex64` | Ascend 910B |
 | `complex_exp` | Triton-Ascend | `oil_gas_ops_prospect.complex_exp.complex_exp` | [`triton-ascend/complex_exp/`](../../triton-ascend/complex_exp/) | complex exponential `e^z` | the NPU kernel is `complex64` | Ascend 910B |
 | `interpolate` | Triton-Ascend | `oil_gas_ops_prospect.interpolate.interpolate` | [`triton-ascend/interpolate/`](../../triton-ascend/interpolate/) | 2D/3D linear interpolation; 5D fp32 uses Cube GEMM, 4D uses the native kernel | `float32` for 5D; 4D is supported by the native path | Ascend 910B / 910C (`Ascend910_9382`) |
@@ -739,7 +741,7 @@ y[t] = \sum_{k=0}^{n//2} \bigl( X_r[k]\,\mathrm{irfft\_cos}[t,k] - X_i[k]\,\math
 
 ### real_rfft2
 
-Two-dimensional real forward FFT. This is a **composed interface**: it adds no new kernel, matches `torch.fft.rfft2`, and returns the half spectrum as two real tensors.
+Two-dimensional real forward FFT. Both A2 and A3 use a fused complex-axis kernel that matches `torch.fft.rfft2` and returns the half spectrum as two real tensors.
 
 #### Mathematical definition
 
@@ -749,14 +751,7 @@ X[k_1,k_2] = \sum_{t_1}\sum_{t_2} x[t_1,t_2]\, e^{-2\pi i (k_1 t_1/h + k_2 t_2/w
 
 Equivalent to `torch.fft.rfft2(x, dim=(d_1,d_2), norm=norm)`: the `d_2` axis has length \(w//2+1\) while `d_1` keeps the full spectrum length.
 
-The implementation is built on two identities that only ever require the FFT of a real sequence, all on the existing 1-D `real_rfft`:
-
-\[
-\mathrm{FFT}(a+ib) = \mathrm{FFT}(a) + i\,\mathrm{FFT}(b),\qquad
-\mathrm{IFFT_{ortho}}(z) = \overline{\mathrm{FFT_{ortho}}(\bar z)}
-\]
-
-A 1-D `real_rfft` returns only a half spectrum, so it is extended to full length with \(X[n-k]=\overline{X[k]}\) before entering the identities; the fill length is \(n-(n//2+1)\).
+The NPU path applies a 1-D real transform on the half-spectrum axis, then a complex DFT kernel on each remaining axis. A2 and A3 share the 128/256 last-axis specialization, aligned layout and resident complex axis. A3 plane fusion, packed butterflies and volume paths stay A3-only.
 
 #### Inputs / outputs
 
@@ -776,12 +771,10 @@ A 1-D `real_rfft` returns only a half spectrum, so it is extended to full length
 - The truncation / zero-padding semantics of `s` match `torch.fft`.
 - Outside an NPU, without Triton, or for a non-`float32` input it falls back to `torch.fft.rfft2`.
 - It computes in `ortho` internally; `backward` is converted by a global \(\sqrt{hw}\) factor.
-- A non-last-axis transform longer than the internal threshold (320) moves the axis to last first, avoiding a strided-kernel compile failure;
-  the half-spectrum fill on the last axis also moves that axis to 0 first, avoiding the slow stride-1 `flip` path on 910B.
-- The composed implementation issues more kernels than the native one. Measured on 910B2 by row count `numel/(h*w)`:
-  it is 3~5x slower at `rows` up to ~64 and overtakes from about 256 rows (1.30x at N=288, 1.17x at N=576). The gain comes
-  from the real-valued output representation and its contiguous layout, not from a faster transform; see
-  [`triton-ascend/real_fft/README_en.md`](../../triton-ascend/real_fft/README_en.md).
+- A non-last-axis transform longer than the internal threshold (320) moves the axis to last first, avoiding a strided-kernel compile failure.
+- On 910B2 the fused path versus same-device `torch.fft.rfft2` is about 2.24x forward and 3.35x inverse for `[1,128,128,128]`,
+  and about 6.61x forward for `[1,35,128,128,128]`. Versus the master composition path those two forward cases are about 10.57x and 5.01x.
+  See [`triton-ascend/real_fft/README_en.md`](../../triton-ascend/real_fft/README_en.md).
 - autograd is supported.
 
 ---
@@ -792,7 +785,7 @@ Two-dimensional real inverse FFT, the inverse of `real_rfft2`, matching `torch.f
 
 #### Mathematical definition
 
-The axes are composed in reverse order: a full complex inverse on `dim[0]` (conjugate reversal + one forward transform + conjugation), then a 1-D `real_irfft` on `dim[1]`. The `backward` normalization is converted by dividing by \(\sqrt{hw}\).
+The axes run in reverse order: a complex inverse on each remaining axis, then a 1-D `real_irfft` on the half-spectrum axis. The `backward` normalization is converted by dividing by \(\sqrt{hw}\).
 
 #### Inputs / outputs
 
@@ -814,6 +807,12 @@ The axes are composed in reverse order: a full complex inverse on `dim[0]` (conj
 - autograd is supported.
 
 For implementation and debugging details see [`triton-ascend/real_fft/README_en.md`](../../triton-ascend/real_fft/README_en.md).
+
+---
+
+### real_rfft3 / real_irfft3
+
+The 3D transforms match `torch.fft.rfftn` and `torch.fft.irfftn` on three distinct axes. The lengths in `s` specify truncation or zero padding in axis order. Only `dim[-1]` has a half spectrum. The forward transform returns separate real and imaginary tensors. Specify `s` to reconstruct odd lengths. Both `backward` and `ortho` are supported. All six axis orders were tested on A3 with `float32` inputs of shape 128³ and 128 × 256 × 256. On 910B2, representative axis orders of 128³ and 128 × 256 × 256, plus `[1,35,128,128,128]`, were verified.
 
 ---
 

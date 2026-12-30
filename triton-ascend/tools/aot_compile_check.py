@@ -51,6 +51,7 @@
 from __future__ import annotations
 
 import argparse
+import inspect
 import os
 import sys
 import traceback
@@ -156,6 +157,9 @@ def build_src(ast_source_cls, kernel, ptr_types: list[str], meta: dict):
     leftover = list(ptr_iter)
     if leftover:
         raise ValueError(f"{kernel.__name__}: 多余的指针类型 {leftover}")
+    # Triton 3.6 renamed the ASTSource keyword to constexprs.
+    if "constexprs" in inspect.signature(ast_source_cls).parameters:
+        return ast_source_cls(fn=kernel, signature=signature, constexprs=constants)
     return ast_source_cls(fn=kernel, signature=signature, constants=constants)
 
 
@@ -230,7 +234,7 @@ def _real_fft_cases(fft) -> list[tuple[str, object, list[str], dict]]:
             "real_fft/rfft.fwd  [axis strided GEMM]",
             kernel_of(fft, "_rfft_axis_matmul_kernel"),
             p(5),
-            ax_k,
+            dict(ax_k, transposed=False),
         ),
         (
             "real_fft/rfft.bwd  [axis strided GEMM]",
@@ -242,7 +246,7 @@ def _real_fft_cases(fft) -> list[tuple[str, object, list[str], dict]]:
             "real_fft/irfft.fwd [axis strided GEMM]",
             kernel_of(fft, "_irfft_axis_matmul_kernel"),
             p(5),
-            ax_t,
+            dict(ax_t, signed=False),
         ),
         (
             "real_fft/irfft.bwd [axis strided GEMM]",
@@ -251,6 +255,237 @@ def _real_fft_cases(fft) -> list[tuple[str, object, list[str], dict]]:
             ax_t,
         ),
     ]
+
+    out.append((
+        "real_fft/irfft.fwd [signed basis]",
+        kernel_of(fft, "_irfft_axis_matmul_kernel"), p(5),
+        dict(n_lead=4480, n=128, freq_len=65, n_tail=128, num_blocks=4480,
+             tile_b=128, tile_t=128, tile_f=80, signed=True),
+    ))
+    out.append((
+        "real_fft/irfft.fwd [wide signed basis]",
+        kernel_of(fft, "_irfft_axis_matmul_kernel"), p(5),
+        dict(n_lead=1, n=128, freq_len=65, n_tail=65536, num_blocks=256,
+             tile_b=256, tile_t=128, tile_f=80, signed=True),
+    ))
+    out.append((
+        "real_fft/rfft.fwd [wide transposed basis]",
+        kernel_of(fft, "_rfft_axis_matmul_kernel"), p(5),
+        dict(n_lead=1, n=128, freq_len=65, n_tail=65536, num_blocks=342,
+             tile_b=192, tile_f=80, tile_k=128, transposed=True),
+    ))
+    out.append((
+        "real_fft/rfft.fwd [packed endpoints]",
+        kernel_of(fft, "_rfft_axis_matmul_kernel"), p(5),
+        dict(n_lead=1, n=128, freq_len=65, n_tail=65536, num_blocks=256,
+             tile_b=256, tile_f=64, tile_k=128, transposed=True),
+    ))
+    out.append((
+        "real_fft/rfft.fwd [restore endpoints]",
+        kernel_of(fft, "_unpack_endpoints_kernel"), p(2),
+        dict(half=64, width=65536, tile=2048),
+    ))
+    if not fft._legacy_compiler():
+        out.append((
+            "real_fft/rfft.fwd [packed middle axis]",
+            kernel_of(fft, "_rfft_axis_matmul_kernel"), p(5),
+            dict(n_lead=128, n=256, freq_len=129, n_tail=256, num_blocks=256,
+                 tile_b=128, tile_f=128, tile_k=256, transposed=True),
+        ))
+        out.append((
+            "real_fft/fold_middle",
+            kernel_of(fft, "_fold_real_kernel"), p(5),
+            dict(lead=128, n=256, pitch=129, width=256, first=False),
+        ))
+        out.append((
+            "real_fft/rfft.fwd [restore batched endpoints]",
+            kernel_of(fft, "_unpack_endpoints_kernel"), p(2),
+            dict(half=128, width=256, tile=256),
+        ))
+    out.append((
+        "real_fft/complex_axis [256, padded inverse]",
+        kernel_of(fft, "_complex_axis_kernel"), p(7),
+        dict(n=256, width=129, out_width=144, last=False, blocks=768,
+             bm=64, bf=128, bk=128, signed=True),
+    ))
+    for last, width, bm in [(False, 65, 80), (True, 16384, 128)]:
+        out.append((
+            f"real_fft/complex_axis [last={last}]",
+            kernel_of(fft, "_complex_axis_kernel"),
+            p(7),
+            dict(n=128, width=width, out_width=width, last=last, blocks=256, bm=bm, bf=64, bk=128, signed=last),
+        ))
+
+    if fft._volume_compiler():
+        for n in (256, 512):
+            width = n * (n // 2 + 1)
+            bm = 128 if n == 256 else 64
+            for inverse in (False, True):
+                out.append((f"real_fft/cube_complex [{n},inverse={inverse}]", kernel_of(fft, "_cube_complex_kernel"),
+                            p(7), dict(n=n, width=width, blocks=width // bm * (n // 128), bm=bm,
+                                       radix=n // 128, inverse=inverse, swap=True, panels=False, folded=False,
+                                       from_planes=False, striped=False)))
+            out.append((f"real_fft/exchange_planes [{n}]", kernel_of(fft, "_exchange_planes_kernel"),
+                        p(2), dict(h=n, w=n // 2 + 1, n=n, tile=16, reverse=False)))
+        out.extend([
+            ("real_fft/two_cube_rows", kernel_of(fft, "_two_cube_rows_kernel"), p(12),
+             dict(blocks=512 * 257 // 32, swap=False)),
+            ("real_fft/two_cube_rows_swap", kernel_of(fft, "_two_cube_rows_kernel"), p(12),
+             dict(blocks=512 * 257 // 32, swap=True)),
+            ("real_fft/volume_real_inverse", kernel_of(fft, "_real_rows_kernel"), p(5),
+             dict(rows=65536, n=256, h=129, blocks=512, bm=128, bf=144, inverse=True, reverse_dot=False)),
+            ("real_fft/volume_middle", kernel_of(fft, "_complex_resident_kernel"), p(7),
+             dict(n=256, width=129, out_width=129, last=False, blocks=1536, bm=64, bf=128,
+                  inplace=False, reverse_dot=False)),
+            ("real_fft/volume_last_inverse_swap", kernel_of(fft, "_complex_resident_kernel"), p(7),
+             dict(n=256, width=65536, out_width=33024, last=True, blocks=1032, bm=64, bf=128,
+                  inplace=False, reverse_dot=True)),
+            ("real_fft/volume_last_swap", kernel_of(fft, "_complex_resident_kernel"), p(7),
+             dict(n=256, width=33024, out_width=256, last=True, blocks=1032, bm=64, bf=128,
+                  inplace=False, reverse_dot=True)),
+            ("real_fft/volume_fold_striped", kernel_of(fft, "_volume_fold_kernel"), p(5),
+             dict(lead_count=2048, n=512, half=256, width=128, blocks=4096, bm=128, swap=False, fold=False)),
+            ("real_fft/volume_complex_striped", kernel_of(fft, "_cube_complex_kernel"), p(7),
+             dict(n=512, width=512 * 257, blocks=257 * 32, bm=64, radix=4, inverse=False, swap=False,
+                  panels=False, folded=False, from_planes=False, striped=True)),
+            ("real_fft/volume_fold", kernel_of(fft, "_volume_fold_kernel"), p(5),
+             dict(lead_count=512, n=512, half=256, width=512, blocks=4096, bm=128, swap=False, fold=False)),
+            ("real_fft/cube_forward", kernel_of(fft, "_cube_forward_kernel"), p(5),
+             dict(n=512, width=512 * 512, last=True, blocks=16384, bm=64)),
+            ("real_fft/cube_inverse_middle_256", kernel_of(fft, "_cube_inverse_kernel"), p(5),
+             dict(n=256, width=256, last=False, blocks=512, bm=128, bf=256, pitch=129, panels=False, swap=False)),
+            ("real_fft/cube_inverse", kernel_of(fft, "_cube_inverse_kernel"), p(5),
+             dict(n=512, width=512, last=False, blocks=16384, bm=64, bf=128, pitch=257, panels=False, swap=False)),
+            ("real_fft/pad_spectrum", kernel_of(fft, "_pad_spectrum_kernel"), p(2), {}),
+            ("real_fft/cube_middle_320", kernel_of(fft, "_cube_complex_kernel"), p(7),
+             dict(n=512, width=320, blocks=10240, bm=64, radix=4, inverse=True, swap=False,
+                  panels=False, folded=False, from_planes=False, striped=False)),
+            ("real_fft/cube_inverse_320", kernel_of(fft, "_cube_inverse_kernel"), p(5),
+             dict(n=512, width=512 * 512, last=True, blocks=16384, bm=64, bf=128, pitch=320, panels=False, swap=False)),
+            ("real_fft/cube_inverse_compact", kernel_of(fft, "_cube_inverse_kernel"), p(5),
+             dict(n=512, width=512 * 512, last=True, blocks=16384, bm=64, bf=128, pitch=257, panels=False, swap=False)),
+            ("real_fft/cube_inverse_panels", kernel_of(fft, "_cube_inverse_kernel"), p(5),
+             dict(n=512, width=512 * 512, last=True, blocks=16384, bm=64, bf=128, pitch=256, panels=True, swap=False)),
+            ("real_fft/cube_inverse_packed_256", kernel_of(fft, "_cube_inverse_kernel"), p(5),
+             dict(n=256, width=65536, last=True, blocks=512, bm=128, bf=256, pitch=128, panels=False, swap=False)),
+            ("real_fft/cube_folded", kernel_of(fft, "_cube_complex_kernel"), p(7),
+             dict(n=512, width=256, blocks=8192, bm=64, radix=4, inverse=False, swap=False,
+                  panels=False, folded=False, from_planes=False, striped=False)),
+        ])
+        for volume in (False, True):
+            out.extend([
+                (f"real_fft/unfold_512_{volume}", kernel_of(fft, "_unfold_512_kernel"), p(4),
+                 dict(volume=volume, cross=False)),
+                (f"real_fft/pack_256_{volume}", kernel_of(fft, "_pack_256_kernel"), p(4), dict(volume=volume)),
+            ])
+        for cross in (False, True):
+            out.extend([
+                (f"real_fft/compact_{cross}", kernel_of(fft, "_compact_kernel"), p(2), dict(cross=cross)),
+                (f"real_fft/pack_ends_{cross}", kernel_of(fft, "_pack_ends_kernel"), p(4), dict(cross=cross)),
+                (f"real_fft/fold_volume_rows_{cross}", kernel_of(fft, "_fold_volume_rows_kernel"), p(5),
+                 dict(bm=64, bf=128, cross=cross, volume=False)),
+            ])
+        if fft._insert_slice is not None:
+            out.append(("real_fft/unfold_volume_512", kernel_of(fft, "_unfold_volume_512_kernel"), p(4), {}))
+        out.append(("real_fft/unfold_512_cross", kernel_of(fft, "_unfold_512_kernel"), p(4),
+                    dict(volume=False, cross=True)))
+        out.append(("real_fft/inverse_swap_256", kernel_of(fft, "_cube_inverse_kernel"), p(5),
+                    dict(n=256, width=256, last=False, blocks=512, bm=128, bf=256, pitch=129,
+                         panels=False, swap=True)))
+        out.append(("real_fft/volume_butterfly_rows", kernel_of(fft, "_volume_butterfly_rows_kernel"), p(5), {}))
+        for swap, fold in ((False, True), (True, True), (True, False)):
+            out.append((f"real_fft/plane_fold_256_{swap}_{fold}", kernel_of(fft, "_volume_fold_kernel"), p(5),
+                        dict(lead_count=256, n=256, half=128, width=256, blocks=512, bm=128, swap=swap, fold=fold)))
+        for swap in (False, True):
+            out.append((f"real_fft/dual_fold_256_{swap}", kernel_of(fft, "_dual_fold_256_kernel"), p(5),
+                        dict(lead=256, n=256, half=128, width=256, swap=swap)))
+            for last in (False, True):
+                out.append((f"real_fft/dual_complex_256_{last}_{swap}", kernel_of(fft, "_dual_complex_256_kernel"),
+                            p(7), dict(last=last, swap=swap)))
+            out.append((f"real_fft/folded_planes_256_{swap}", kernel_of(fft, "_cube_complex_kernel"), p(7),
+                        dict(n=256, width=33024, blocks=516, bm=128, radix=2, inverse=False, swap=swap,
+                             panels=False, folded=True, from_planes=False, striped=False)))
+        out.extend([
+            ("real_fft/fold_volume_rows_3d", kernel_of(fft, "_fold_volume_rows_kernel"), p(5),
+             dict(bm=64, bf=128, cross=False, volume=True)),
+            ("real_fft/folded_panels_3d", kernel_of(fft, "_cube_complex_kernel"), p(7),
+             dict(n=512, width=256, blocks=8192, bm=64, radix=4, inverse=False, swap=False, panels=True, folded=True,
+                  from_planes=False, striped=False)),
+        ])
+        for inverse in (False, True):
+            out.append((f"real_fft/plane_input_512_{inverse}", kernel_of(fft, "_cube_complex_kernel"), p(7),
+                        dict(n=512, width=512 * 257, blocks=257 * 32, bm=64, radix=4, inverse=inverse,
+                             swap=False, panels=False, folded=False, from_planes=True, striped=False)))
+        for width in (128, 256 * 128):
+            out.append((f"real_fft/packed_256_{width}", kernel_of(fft, "_cube_complex_kernel"), p(7),
+                        dict(n=256, width=width, blocks=512, bm=128, radix=2, inverse=True, swap=False,
+                             panels=False, folded=False, from_planes=False, striped=False)))
+        for inverse in (False, True):
+            for width in (256, 512 * 256, 512 * 256 + 128):
+                out.append((f"real_fft/cube_panels_{width}_{inverse}", kernel_of(fft, "_cube_complex_kernel"),
+                              p(7), dict(n=512, width=width, blocks=8192, bm=64, radix=4,
+                                         inverse=inverse, swap=False, panels=True, folded=False, from_planes=False, striped=False)))
+    legacy = fft._legacy_compiler()
+    if not legacy:
+        for planes, h, w, strided in [
+            (1, 128, 128, False), (32, 64, 96, False), (8, 144, 144, False), (128, 128, 128, False),
+            (64, 32, 96, True), (256, 16, 256, True), (128, 128, 128, True),
+        ]:
+            for name in ("fused_plane", "inverse_plane"):
+                if w == 256 and name == "fused_plane":
+                    continue
+                out.append((f"real_fft/{name} [{planes},{h},{w},strided={strided}]", kernel_of(fft, f"_{name}_kernel"),
+                            p(8), dict(planes=planes, h=h, w=w, tile=fft._round_up(w // 2 + 1), strided=strided)))
+        out.extend([
+            ("real_fft/fold_first", kernel_of(fft, "_fold_real_kernel"), p(5),
+             dict(lead=128, n=256, pitch=129, width=256, first=True)),
+            ("real_fft/split_last", kernel_of(fft, "_split_last_kernel"), p(5), {}),
+            ("real_fft/middle_to_first", kernel_of(fft, "_to_first_kernel"), p(8),
+             dict(split_last=False, half_first=True)),
+            ("real_fft/first_full", kernel_of(fft, "_to_first_kernel"), p(8),
+             dict(split_last=False, half_first=False)),
+            ("real_fft/last_to_first", kernel_of(fft, "_to_first_kernel"), p(8),
+             dict(split_last=True, half_first=True)),
+            *[(f"real_fft/{name}_{cross}", kernel_of(fft, "_" + name + "_kernel"), p(count),
+               dict(lead=256 if cross else 128, cross=cross))
+              for cross in (False, True)
+              for name, count in (("butterfly_rows", 5), ("butterfly_complex", 7), ("complex_endpoints", 6))],
+            ("real_fft/complex_resident [128 wide]", kernel_of(fft, "_complex_resident_kernel"), p(7),
+             dict(n=128, width=33024, out_width=33024, last=False, blocks=258, bm=128, bf=128,
+                  inplace=True, reverse_dot=False)),
+        ])
+    for n, width, out_width, last, bm, bf in (
+        (128, 80, 65, False, 80, 128),
+        (128, 65, 80, False, 80, 128),
+        (128, 8320, 8320, True, 64, 128),
+        (256, 144, 129, False, 32 if legacy else 48, 128),
+        (256, 129, 144, False, 32 if legacy else 48, 128),
+        (256, 256, 256, False, 32 if legacy else 64, 128),
+        (256, 16640, 16640, True, 32 if legacy else 64, 128),
+    ):
+        out.append((
+            f"real_fft/complex_resident [n={n}, width={width}, last={last}]",
+            kernel_of(fft, "_complex_resident_kernel"), p(7),
+            dict(n=n, width=width, out_width=out_width, last=last, blocks=256, bm=bm, bf=bf,
+                 inplace=last and n == 128, reverse_dot=last or width == 65),
+        ))
+    for n, bm in ((128, 128), (256, 64)):
+        for inverse in (False, True):
+            for pitch in (1, 16):
+                h = n // 2 + pitch
+                rows = 32768 if n == 256 else 16384
+                out.append((
+                    f"real_fft/real_rows [n={n}, h={h}, inverse={inverse}]",
+                    kernel_of(fft, "_real_rows_kernel"), p(5),
+                    dict(rows=rows, n=n, h=h, blocks=rows // bm,
+                         bm=bm, bf=n // 2 + 16, inverse=inverse,
+                         reverse_dot=not inverse and n == 256 and pitch == 1),
+                ))
+    out.append((
+        "real_fft/real_rows [large padded forward]",
+        kernel_of(fft, "_real_rows_kernel"), p(5),
+        dict(rows=573440, n=128, h=80, blocks=4480, bm=128, bf=80, inverse=False, reverse_dot=True),
+    ))
 
     return out
 
@@ -533,7 +768,12 @@ def main() -> int:
 
     ensure_triton_ascend_available()
 
-    selected = [c for c in cases() if not args.filter or args.filter in c[0]]
+    if args.filter.startswith("real_fft"):
+        import triton_fft_real as fft
+        available = _real_fft_cases(fft)
+    else:
+        available = cases()
+    selected = [c for c in available if not args.filter or args.filter in c[0]]
     if args.list:
         for name, *_ in selected:
             print(name)
