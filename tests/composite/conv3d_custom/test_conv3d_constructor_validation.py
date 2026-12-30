@@ -47,3 +47,18 @@ def test_valid_cpu_initialization_and_forward_match_native(kwargs):
         torch.testing.assert_close(custom.state_dict()[key], expected, rtol=0, atol=0)
     data = torch.randn(1, kwargs['in_channels'], 4, 4, 4)
     torch.testing.assert_close(custom(data), native(data), rtol=0, atol=0)
+
+
+@pytest.mark.parametrize('option', ['kernel_size', 'stride', 'padding', 'dilation'])
+def test_constructor_keeps_original_values_when_config_list_is_reused(option):
+    values = [1, 1, 1]
+    kwargs = {'kernel_size': 2, option: values}
+    native = torch.nn.Conv3d(2, 2, **kwargs)
+    custom = CustomConv3d(2, 2, **kwargs)
+    custom.load_state_dict(native.state_dict())
+    custom.use_custom = True
+
+    values[0] = 2
+    data = torch.ones(1, 2, 4, 4, 4)
+    torch.testing.assert_close(custom(data), native(data))
+    assert tuple(getattr(custom, option)) == getattr(native, option)

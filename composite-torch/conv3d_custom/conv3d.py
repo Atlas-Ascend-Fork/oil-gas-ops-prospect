@@ -18,8 +18,8 @@
 - 检测到 ``torch.npu`` 接口时 ``use_custom`` 开启，前/反向走
   ``functional.conv3d``；否则回退 ``F.conv3d``。
 - ``kernel_size``、``stride``、数值 ``padding``、``dilation`` 支持 int 或
-  3 元组，``groups`` 为 int；``padding_mode`` 支持 zeros / reflect /
-  replicate / circular。字符串 padding 不受支持。
+  3 元组或列表，``groups`` 为 int；``padding_mode`` 支持 zeros / reflect /
+  replicate / circular。字符串 padding 规则见 ``functional.py``。
 - 构造器不提供原生模块的 ``device`` / ``dtype`` 关键字；weight/bias 为顶层
   参数，state_dict key 与 nn.Conv3d 互通。
 
@@ -94,13 +94,14 @@ class Conv3d(nn.Module):
             ("padding_mode", padding_mode),
         )
         for attr, value in config:
-            setattr(self, attr, value)
+            # 固定列表形式的空间参数，避免调用方复用配置时改变已有层。
+            setattr(self, attr, tuple(value) if isinstance(value, list) else value)
 
         # torch_npu 已导入即认为 NPU 可用：前/反向切换到自定义实现，
         # 否则保持原生 F.conv3d 路径
         self.use_custom = hasattr(torch, "npu") and hasattr(torch.npu, "empty_cache")
 
-        kernel = _as_triple(kernel_size)
+        kernel = _as_triple(self.kernel_size)
         in_per_group = in_channels // groups
         self.weight = nn.Parameter(torch.empty(out_channels, in_per_group, *kernel))
         self.register_parameter(
