@@ -154,11 +154,10 @@ def speedup_span(rows: list[tuple[str, str, str, str]], prefix: str = "") -> str
 
 
 def geo_mean(vals: list[float]) -> float | None:
-    if not vals:
+    positive = [v for v in vals if v > 0]
+    if not positive:
         return None
-    return math.exp(
-        sum(math.log(v) for v in vals if v > 0) / len([v for v in vals if v > 0])
-    )
+    return math.exp(sum(math.log(v) for v in positive) / len(positive))
 
 
 def perf_md_table(title: str, rows: list[tuple[str, str, str, str]]) -> list[str]:

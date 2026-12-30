@@ -116,6 +116,11 @@ jobs:
           cd ${{ steps.process_checkout.outputs.path }}
           python3 -m pytest tests/composite -v
       -
+        name: host_report_tools_ut
+        run: |
+          cd ${{ steps.process_checkout.outputs.path }}
+          python3 -m pytest tests/host -v
+      -
         name: triton_aot_compile_check
         run: |
           cd ${{ steps.process_checkout.outputs.path }}

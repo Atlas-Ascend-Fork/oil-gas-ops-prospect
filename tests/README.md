@@ -152,3 +152,7 @@ examples/aclnn/<op>/                     # UT-device（C++ 两段式小 launch�
 | Python 调用示例 | `python3 examples/complex_mul_example.py` / `complex64_mul_example.py` 等 | 无 NPU 时走参考实现 |
 
 精度验收模板见 [`docs/zh/develop/precision_acceptance_template.md`](../docs/zh/develop/precision_acceptance_template.md)。
+
+### Host 报告工具回归
+
+`python3 -m pytest tests/host -q` 检查报告解析与汇总工具，不执行性能基准。CLI 回归在临时仓库运行生产脚本的逐字节副本，主报告和同步文档报告均写入临时目录；LLT 的 `host_report_tools_ut` 步骤会执行这些用例。
