@@ -210,3 +210,19 @@ def test_cpu_autocast_without_bias(enabled):
             assert error.item() <= 1e-2, error.item()
         else:
             torch.testing.assert_close(grad, reference, rtol=1e-5, atol=1e-5)
+
+
+def test_conv3d_bias_update_between_forward_and_backward():
+    from oil_gas_ops_prospect.conv3d_custom.functional import conv3d
+
+    x = torch.ones(1, 2, 4, 4, 4, requires_grad=True)
+    weight = torch.ones(2, 2, 1, 1, 1, requires_grad=True)
+    bias = torch.zeros(2, requires_grad=True)
+    inputs = (x, weight, bias)
+    expected = torch.nn.functional.conv3d(*inputs)
+    actual = conv3d(*inputs)
+    with torch.no_grad():
+        bias.add_(1)
+    reference = torch.autograd.grad(expected.sum(), inputs)
+    gradients = torch.autograd.grad(actual.sum(), inputs)
+    torch.testing.assert_close(gradients, reference, rtol=0, atol=0)

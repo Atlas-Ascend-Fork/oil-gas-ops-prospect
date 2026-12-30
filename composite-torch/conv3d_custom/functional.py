@@ -46,8 +46,8 @@ class _Conv3dFunction(Function):
         ctx.dilation = _triple(dilation)
         ctx.groups = groups
 
-        # 保存输入、权重和偏置
-        ctx.save_for_backward(x, weight, bias)
+        # 偏置梯度仅由上游梯度归约得到，无需保存偏置值。
+        ctx.save_for_backward(x, weight)
 
         # 前向传播：使用PyTorch原生卷积
         output = F.conv3d(x, weight, bias, ctx.stride, ctx.padding, ctx.dilation, ctx.groups)
@@ -58,8 +58,7 @@ class _Conv3dFunction(Function):
     # （7 个输入对应 7 个返回值），不可封装为具名对象，故豁免 G.FNM.05。
     @staticmethod
     def backward(ctx, grad_output):
-        # 获取保存的输入、权重和偏置
-        x, weight, bias = ctx.saved_tensors
+        x, weight = ctx.saved_tensors
         # F.conv3d 接受无 batch 的 4D 输入；反向统一使用 5D 张量。
         unbatched = x.dim() == 4
         if unbatched:
@@ -139,7 +138,7 @@ class _Conv3dFunction(Function):
                 )
 
         # 3. 计算偏置梯度
-        if bias is not None and ctx.needs_input_grad[2]:
+        if ctx.needs_input_grad[2]:
             # 对除通道维度外的所有维度求和
             grad_bias = grad_output.sum(dim=[0, 2, 3, 4])
 
