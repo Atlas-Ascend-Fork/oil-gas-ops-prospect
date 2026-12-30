@@ -37,7 +37,7 @@ from conftest import npu_only, get_device
 # CPU-reachable paths: custom_gru_v2() with bias=None
 # ============================================================================
 
-def test_cov_bias_ih_none():
+def test_cov_bias_ih_none(allow_cpu_fallback):
     """Cover custom_gru_v2() line 145-146: bias_ih is None → zeros."""
     from oil_gas_ops_prospect.custom_gru_v2 import custom_gru_v2
     H, F_in = 8, 3
@@ -50,7 +50,7 @@ def test_cov_bias_ih_none():
     assert not torch.isnan(y).any()
 
 
-def test_cov_bias_hh_none():
+def test_cov_bias_hh_none(allow_cpu_fallback):
     """Cover custom_gru_v2() line 147-148: bias_hh is None → zeros."""
     from oil_gas_ops_prospect.custom_gru_v2 import custom_gru_v2
     H, F_in = 8, 3
@@ -63,7 +63,7 @@ def test_cov_bias_hh_none():
     assert not torch.isnan(y).any()
 
 
-def test_cov_both_bias_none():
+def test_cov_both_bias_none(allow_cpu_fallback):
     """Cover both bias_ih and bias_hh None simultaneously."""
     from oil_gas_ops_prospect.custom_gru_v2 import custom_gru_v2
     H, F_in = 8, 3
@@ -75,7 +75,7 @@ def test_cov_both_bias_none():
     assert not torch.isnan(y).any()
 
 
-def test_cov_both_bias_none_bidirectional():
+def test_cov_both_bias_none_bidirectional(allow_cpu_fallback):
     """Cover bias=None with bidirectional=True."""
     from oil_gas_ops_prospect.custom_gru_v2 import custom_gru_v2
     H, F_in = 8, 3
@@ -145,7 +145,7 @@ def test_cov_torch_gru_forward_2d_weights_bidir():
 # CPU-reachable paths: CustomGRU module combinations
 # ============================================================================
 
-def test_cov_custom_gru_bias_true_bidir():
+def test_cov_custom_gru_bias_true_bidir(allow_cpu_fallback):
     """Cover CustomGRU(bias=True, bidirectional=True) forward path."""
     from oil_gas_ops_prospect.custom_gru_v2 import CustomGRU
     model = CustomGRU(3, 8, bidirectional=True, bias=True)
@@ -157,7 +157,7 @@ def test_cov_custom_gru_bias_true_bidir():
     assert h.shape == (2, 2, 8)
 
 
-def test_cov_custom_gru_bias_false_unidir():
+def test_cov_custom_gru_bias_false_unidir(allow_cpu_fallback):
     """Cover CustomGRU(bias=False, bidirectional=False) forward path."""
     from oil_gas_ops_prospect.custom_gru_v2 import CustomGRU
     model = CustomGRU(3, 8, bidirectional=False, bias=False)
@@ -177,7 +177,7 @@ def test_cov_custom_gru_init_weights():
     assert model.bias_ih.abs().sum().item() == 0, "bias_ih not zeroed"
 
 
-def test_cov_custom_gru_trainable():
+def test_cov_custom_gru_trainable(allow_cpu_fallback):
     """Cover CustomGRU in a training step with loss.backward()."""
     from oil_gas_ops_prospect.custom_gru_v2 import CustomGRU
     model = CustomGRU(3, 8, bidirectional=False, bias=True)
@@ -380,3 +380,62 @@ def test_cov_npu_custom_gru_module_bias_false():
     x = torch.randn(1, 10, 3, device=device)
     y, h = model(x)
     assert y.shape == (2, 1, 10, 8)
+
+
+@pytest.mark.parametrize("train_bias", [True, False])
+def test_recompute_gradient_with_independent_reverse_weights(monkeypatch, train_bias):
+    """Exercise Python backward on CPU with nn.GRU as the independent oracle."""
+    import importlib
+    from types import SimpleNamespace
+
+    mod = importlib.import_module("oil_gas_ops_prospect.custom_gru_v2")
+    torch.manual_seed(631)
+    model = torch.nn.GRU(3, 4, batch_first=True, bidirectional=True).double()
+    x = torch.randn(2, 3, 7, dtype=torch.double).transpose(1, 2).requires_grad_()
+    params = []
+    for name in ("weight_ih", "weight_hh", "bias_ih", "bias_hh"):
+        pair = [getattr(model, name + suffix) for suffix in ("_l0", "_l0_reverse")]
+        params.append(torch.cat(pair).detach().requires_grad_(train_bias or name.startswith("weight")))
+    ref_y, ref_h = model(x)
+    ref_y = ref_y.reshape(2, 7, 2, 4).permute(2, 0, 1, 3)
+
+    # The stub only supplies forward values. The backward under test must recompute
+    # from the saved tensors and handle both gradient outputs in the right order.
+    stub = SimpleNamespace(custom_gru_v2=lambda *args: (ref_y.detach(), ref_h.detach()))
+    monkeypatch.setattr(mod, "_load_extension", lambda: stub)
+    y, h = mod._CustomGRUV2Function.apply(x, *params, 4, True)
+    grads = (torch.randn_like(y), torch.randn_like(h))
+    actual = torch.autograd.grad((y, h), [x] + [p for p in params if p.requires_grad], grads)
+    expected = torch.autograd.grad((ref_y, ref_h), [x, *model.parameters()], grads)
+    torch.testing.assert_close(actual[0], expected[0])
+    for index, grad in enumerate(actual[1:]):
+        torch.testing.assert_close(grad, torch.cat([expected[index + 1], expected[index + 5]]))
+
+
+def test_missing_extension_respects_strict_mode(monkeypatch, allow_cpu_fallback):
+    import importlib
+
+    mod = importlib.import_module("oil_gas_ops_prospect.custom_gru_v2")
+    args = (torch.randn(2, 5, 3), torch.randn(2, 12, 3), torch.randn(2, 12, 4), None, None, 4, True)
+    reference = mod.custom_gru_v2(*args)
+
+    def unavailable():
+        raise ImportError("missing test extension")
+
+    monkeypatch.setattr(mod, "_is_npu_tensor", lambda x: True)
+    monkeypatch.setattr(mod, "_load_extension", unavailable)
+    torch.testing.assert_close(mod.custom_gru_v2(*args), reference)
+    monkeypatch.setenv("OIL_GAS_OPS_REQUIRE_ASCENDC_CUSTOM_GRU_V2", "1")
+    with pytest.raises(RuntimeError, match="extension is required"):
+        mod.custom_gru_v2(*args)
+
+
+def test_single_step_matches_gru_cell(allow_cpu_fallback):
+    from oil_gas_ops_prospect.custom_gru_v2 import custom_gru_v2
+
+    cell = torch.nn.GRUCell(3, 4)
+    x = torch.randn(2, 3)
+    expected = cell(x).unsqueeze(0)
+    y, h = custom_gru_v2(x, cell.weight_ih, cell.weight_hh, cell.bias_ih, cell.bias_hh, 4, False)
+    torch.testing.assert_close(y, expected)
+    torch.testing.assert_close(h, expected)

@@ -374,6 +374,8 @@ def main(argv=None):
     require_npu()
     os.environ["OIL_GAS_OPS_INTERPOLATE_IMPL"] = args.impl
     # Test-only knobs are process-local; they are not public environment vars.
+    if args.impl == "triton" and not args.allow_fallback and not ti._has_triton():
+        raise RuntimeError("Triton-Ascend is required for interpolation verification")
     ti._set_test_options(
         require_custom=not args.allow_fallback and args.impl == "triton",
         min_bytes=args.min_bytes,

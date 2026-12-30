@@ -369,10 +369,10 @@ def _axis_pass(
     )
 
 
-_KERNEL_CHECK_OK = None
-_KERNEL_CHECK_ERROR = None
+_VERIFIED_SHAPES: set[tuple] = set()
 
 
+@torch.no_grad()
 def _kernel_fp32_ok(
     x: torch.Tensor, size: tuple[int, int, int], align_corners: bool
 ) -> bool:
@@ -384,9 +384,9 @@ def _kernel_fp32_ok(
     reuses the compiled kernel for the real call, so the only extra cost is one
     native interpolation of a one-channel slice.
     """
-    global _KERNEL_CHECK_OK
-    if _KERNEL_CHECK_OK is not None:
-        return _KERNEL_CHECK_OK
+    key = (x.device, x.dtype, tuple(x.shape[2:]), size, bool(align_corners))
+    if key in _VERIFIED_SHAPES:
+        return True
     if not _has_triton():
         return False
     if x.dim() != 5:
@@ -396,17 +396,16 @@ def _kernel_fp32_ok(
         ref = F.interpolate(
             probe.cpu(), size=size, mode="trilinear", align_corners=align_corners
         )
-        error = float("inf")
-        for _ in range(2):
-            got = _forward_3d(probe, size, align_corners)
-            error = (got.cpu() - ref).abs().max().item()
-            if error <= 1e-5:
-                break
-        _KERNEL_CHECK_ERROR = f"max_abs={error:.6e}"
-        _KERNEL_CHECK_OK = error <= 1e-5
+        got = _forward_3d(probe, size, align_corners)
+        error = (got.cpu() - ref).abs().max().item()
     except Exception:
-        _KERNEL_CHECK_OK = False
-    return _KERNEL_CHECK_OK
+        if _require_custom():
+            raise
+        return False
+    if not error <= 1e-5:
+        return False
+    _VERIFIED_SHAPES.add(key)
+    return True
 
 
 def _chunk_size(n_rows: int, out_elems_per_row: int, element_size: int) -> int:

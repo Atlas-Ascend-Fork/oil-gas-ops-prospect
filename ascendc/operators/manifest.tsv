@@ -14,7 +14,7 @@ conv3d_gelu	Conv3DGelu	conv3d_gelu.cpp	a2,a3
 ricker_wavelet	RickerWavelet	ricker_wavelet.cpp	a2,a3
 conv3d_gelu_grad	Conv3DGeluGrad	conv3d_gelu_grad.cpp	a2,a3
 seismic_time_power_gain	SeismicTimePowerGain	seismic_time_power_gain.cpp	a2,a3
-custom_gru_v2	CustomGRUV2	custom_gruv2.cpp	a2
+custom_gru_v2	CustomGRUV2	custom_gruv2.cpp	a2,a3
 spectral_whitening_smooth	SpectralWhiteningSmooth	spectral_whitening_smooth.cpp	a2,a3
 roi_align_rotated	ROIAlignRotated	roi_align_rotated.cpp	a2
 trace_agc_rms	TraceAgcRms	trace_agc_rms.cpp	a2,a3

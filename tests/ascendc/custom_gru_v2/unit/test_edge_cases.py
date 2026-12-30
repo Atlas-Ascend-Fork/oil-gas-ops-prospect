@@ -26,27 +26,30 @@ from __future__ import annotations
 import pytest
 import torch
 
-from conftest import npu_only
+from conftest import get_device, npu_only
 
 
-def _make_inputs(B, T, H, F_in, seed=42):
+def _make_inputs(B, T, H, F_in, seed=42, device=None):
+    if device is None:
+        device = get_device()
     torch.manual_seed(seed)
-    x = torch.randn(B, T, F_in)
-    wi = torch.randn(3 * H, F_in) * 0.1
-    wh = torch.randn(3 * H, H) * 0.1
-    bi = torch.randn(3 * H) * 0.1
-    bh = torch.randn(3 * H) * 0.1
+    x = torch.randn(B, T, F_in, device=device)
+    wi = torch.randn(3 * H, F_in, device=device) * 0.1
+    wh = torch.randn(3 * H, H, device=device) * 0.1
+    bi = torch.randn(3 * H, device=device) * 0.1
+    bh = torch.randn(3 * H, device=device) * 0.1
     return x, wi, wh, bi, bh
 
 
 def test_ut_edge_001_zero_input():
     from oil_gas_ops_prospect.custom_gru_v2 import custom_gru_v2
     H, F_in = 8, 3
-    x = torch.zeros(1, 10, F_in)
-    wi = torch.randn(3 * H, F_in) * 0.1
-    wh = torch.randn(3 * H, H) * 0.1
-    bi = torch.randn(3 * H) * 0.1
-    bh = torch.randn(3 * H) * 0.1
+    device = get_device()
+    x = torch.zeros(1, 10, F_in, device=device)
+    wi = torch.randn(3 * H, F_in, device=device) * 0.1
+    wh = torch.randn(3 * H, H, device=device) * 0.1
+    bi = torch.randn(3 * H, device=device) * 0.1
+    bh = torch.randn(3 * H, device=device) * 0.1
     y, h = custom_gru_v2(x, wi, wh, bi, bh, H, False)
     assert not torch.isnan(y).any()
     assert not torch.isinf(y).any()
@@ -55,7 +58,8 @@ def test_ut_edge_001_zero_input():
 def test_ut_edge_002_large_positive_input():
     from oil_gas_ops_prospect.custom_gru_v2 import custom_gru_v2
     H, F_in = 8, 3
-    x = torch.randn(1, 10, F_in) * 100
+    device = get_device()
+    x = torch.randn(1, 10, F_in, device=device) * 100
     wi, wh, bi, bh = _make_inputs(1, 10, H, F_in)[1:]
     y, h = custom_gru_v2(x, wi, wh, bi, bh, H, False)
     assert not torch.isnan(y).any()
@@ -65,7 +69,8 @@ def test_ut_edge_002_large_positive_input():
 def test_ut_edge_003_large_negative_input():
     from oil_gas_ops_prospect.custom_gru_v2 import custom_gru_v2
     H, F_in = 8, 3
-    x = -torch.randn(1, 10, F_in) * 100
+    device = get_device()
+    x = -torch.randn(1, 10, F_in, device=device) * 100
     wi, wh, bi, bh = _make_inputs(1, 10, H, F_in)[1:]
     y, h = custom_gru_v2(x, wi, wh, bi, bh, H, False)
     assert not torch.isnan(y).any()
@@ -75,11 +80,12 @@ def test_ut_edge_003_large_negative_input():
 def test_ut_edge_004_zero_weights():
     from oil_gas_ops_prospect.custom_gru_v2 import custom_gru_v2
     H, F_in = 8, 3
-    x = torch.randn(1, 10, F_in)
-    wi = torch.zeros(3 * H, F_in)
-    wh = torch.zeros(3 * H, H)
-    bi = torch.randn(3 * H) * 0.1
-    bh = torch.randn(3 * H) * 0.1
+    device = get_device()
+    x = torch.randn(1, 10, F_in, device=device)
+    wi = torch.zeros(3 * H, F_in, device=device)
+    wh = torch.zeros(3 * H, H, device=device)
+    bi = torch.randn(3 * H, device=device) * 0.1
+    bh = torch.randn(3 * H, device=device) * 0.1
     y, h = custom_gru_v2(x, wi, wh, bi, bh, H, False)
     assert not torch.isnan(y).any()
 
@@ -87,11 +93,12 @@ def test_ut_edge_004_zero_weights():
 def test_ut_edge_005_zero_bias():
     from oil_gas_ops_prospect.custom_gru_v2 import custom_gru_v2
     H, F_in = 8, 3
-    x = torch.randn(1, 10, F_in)
-    wi = torch.randn(3 * H, F_in) * 0.1
-    wh = torch.randn(3 * H, H) * 0.1
-    bi = torch.zeros(3 * H)
-    bh = torch.zeros(3 * H)
+    device = get_device()
+    x = torch.randn(1, 10, F_in, device=device)
+    wi = torch.randn(3 * H, F_in, device=device) * 0.1
+    wh = torch.randn(3 * H, H, device=device) * 0.1
+    bi = torch.zeros(3 * H, device=device)
+    bh = torch.zeros(3 * H, device=device)
     y, h = custom_gru_v2(x, wi, wh, bi, bh, H, False)
     assert not torch.isnan(y).any()
 
@@ -99,11 +106,12 @@ def test_ut_edge_005_zero_bias():
 def test_ut_edge_006_single_step():
     from oil_gas_ops_prospect.custom_gru_v2 import custom_gru_v2
     H, F_in = 8, 3
-    x = torch.randn(1, 1, F_in)
-    wi = torch.randn(3 * H, F_in) * 0.1
-    wh = torch.randn(3 * H, H) * 0.1
-    bi = torch.randn(3 * H) * 0.1
-    bh = torch.randn(3 * H) * 0.1
+    device = get_device()
+    x = torch.randn(1, 1, F_in, device=device)
+    wi = torch.randn(3 * H, F_in, device=device) * 0.1
+    wh = torch.randn(3 * H, H, device=device) * 0.1
+    bi = torch.randn(3 * H, device=device) * 0.1
+    bh = torch.randn(3 * H, device=device) * 0.1
     y, h = custom_gru_v2(x, wi, wh, bi, bh, H, False)
     assert y.shape == (1, 1, 1, H)
     assert h.shape == (1, 1, H)
@@ -132,7 +140,7 @@ def test_ut_edge_008_continuous_inference():
 def test_ut_edge_009_require_custom_on_cpu_raises():
     import os
     from oil_gas_ops_prospect.custom_gru_v2 import custom_gru_v2
-    x, wi, wh, bi, bh = _make_inputs(1, 10, 8, 3, seed=88)
+    x, wi, wh, bi, bh = _make_inputs(1, 10, 8, 3, seed=88, device="cpu")
     old = os.environ.get("OIL_GAS_OPS_REQUIRE_ASCENDC_CUSTOM_GRU_V2")
     os.environ["OIL_GAS_OPS_REQUIRE_ASCENDC_CUSTOM_GRU_V2"] = "1"
     try:
@@ -147,8 +155,9 @@ def test_ut_edge_009_require_custom_on_cpu_raises():
 
 def test_ut_edge_010_custom_gru_module_bias_false():
     from oil_gas_ops_prospect.custom_gru_v2 import CustomGRU
-    model = CustomGRU(3, 8, bidirectional=False, bias=False)
-    x = torch.randn(1, 10, 3)
+    device = get_device()
+    model = CustomGRU(3, 8, bidirectional=False, bias=False).to(device)
+    x = torch.randn(1, 10, 3, device=device)
     y, h = model(x)
     assert y.shape == (1, 1, 10, 8)
     assert h.shape == (1, 1, 8)

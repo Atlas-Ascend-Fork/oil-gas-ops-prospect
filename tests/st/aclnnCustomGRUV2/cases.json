@@ -1,0 +1,7 @@
+{
+  "cases": [
+    {"name": "uni_b2_t4_f4_h5", "shape": [2, 4, 4, 5], "bidir": 0},
+    {"name": "uni_unaligned_h7", "shape": [1, 8, 3, 7], "bidir": 0},
+    {"name": "bidir_b2_t6_f3_h8", "shape": [2, 6, 3, 8], "bidir": 1}
+  ]
+}

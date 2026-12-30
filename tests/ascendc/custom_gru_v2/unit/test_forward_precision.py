@@ -29,10 +29,18 @@ from __future__ import annotations
 
 import torch
 
-from conftest import npu_only, requires_compiled_kernel, make_gru_inputs as _make_gru_inputs, torch_gru_ref as _torch_gru_ref
+from conftest import (
+    npu_only,
+    requires_compiled_kernel,
+    make_gru_inputs as _make_gru_inputs,
+    torch_gru_ref as _torch_gru_ref,
+    get_device,
+)
 
 
-def _run_forward(B, T, H, F_in, seed=42, bidir=False, bias=True, threshold=0.01, device="cpu"):
+def _run_forward(B, T, H, F_in, seed=42, bidir=False, bias=True, threshold=0.003, device=None):
+    if device is None:
+        device = get_device()
     from oil_gas_ops_prospect.custom_gru_v2 import custom_gru_v2
     x, wi, wh, bi, bh = _make_gru_inputs(B, T, H, F_in, seed=seed, device=device, bidir=bidir, bias=bias)
     y_ref, h_ref = _torch_gru_ref(x, wi, wh, bi, bh, H, bidir=bidir)
@@ -97,7 +105,8 @@ def test_ut_fwd_008_zero_input():
     wh = torch.randn(3 * H, H) * 0.1
     bi = torch.randn(3 * H) * 0.1
     bh = torch.randn(3 * H) * 0.1
-    y, h = custom_gru_v2(x, wi, wh, bi, bh, H, False)
+    device = get_device()
+    y, h = custom_gru_v2(x.to(device), wi.to(device), wh.to(device), bi.to(device), bh.to(device), H, False)
     assert not torch.isnan(y).any()
     assert not torch.isnan(h).any()
     assert not torch.isinf(y).any()
@@ -110,7 +119,7 @@ def test_ut_fwd_009_reproducible_seed():
     assert abs(diff1 - diff2) < 1e-10
 
 
-def test_ut_fwd_010_cpu_fallback():
+def test_ut_fwd_010_cpu_fallback(allow_cpu_fallback):
     from oil_gas_ops_prospect.custom_gru_v2 import custom_gru_v2
     x, wi, wh, bi, bh = _make_gru_inputs(1, 10, 8, 3, seed=11)
     y_ref, h_ref = _torch_gru_ref(x, wi, wh, bi, bh, 8)
@@ -128,8 +137,10 @@ def test_ut_fwd_011_bias_false():
     wh = torch.randn(3 * H, H) * 0.1
     zero_bias = torch.zeros(3 * H)
     y_ref, h_ref = _torch_gru_ref(x, wi.unsqueeze(0), wh.unsqueeze(0), zero_bias.unsqueeze(0), zero_bias.unsqueeze(0), H)
-    y, h = custom_gru_v2(x, wi, wh, zero_bias, zero_bias, H, False)
-    assert torch.allclose(y, y_ref, rtol=1e-6, atol=1e-6)
+    device = get_device()
+    y, h = custom_gru_v2(x.to(device), wi.to(device), wh.to(device), zero_bias.to(device), zero_bias.to(device), H, False)
+    assert torch.allclose(y.cpu(), y_ref, rtol=1e-6, atol=1e-6)
+    assert torch.allclose(h.cpu(), h_ref, rtol=1e-6, atol=1e-6)
 
 
 @requires_compiled_kernel()
@@ -139,4 +150,4 @@ def test_ut_fwd_012_bidirectional_batch():
 
 @npu_only()
 def test_ut_fwd_013_npu_forward():
-    _run_forward(1, 100, 24, 3, device="npu:0", threshold=0.5)
+    _run_forward(1, 100, 24, 3, device="npu:0", threshold=0.003)

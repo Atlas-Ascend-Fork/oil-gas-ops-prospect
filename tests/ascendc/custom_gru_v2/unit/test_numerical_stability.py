@@ -22,15 +22,18 @@ from __future__ import annotations
 
 import torch
 
+from conftest import get_device
+
 
 def _run_with_gate_scale(scale, H=8, F_in=3, T=10):
     from oil_gas_ops_prospect.custom_gru_v2 import custom_gru_v2
     torch.manual_seed(42)
-    x = torch.randn(1, T, F_in) * scale
-    wi = torch.randn(3 * H, F_in) * 0.1 * scale
-    wh = torch.randn(3 * H, H) * 0.1 * scale
-    bi = torch.randn(3 * H) * 0.1 * scale
-    bh = torch.randn(3 * H) * 0.1 * scale
+    device = get_device()
+    x = torch.randn(1, T, F_in, device=device) * scale
+    wi = torch.randn(3 * H, F_in, device=device) * 0.1 * scale
+    wh = torch.randn(3 * H, H, device=device) * 0.1 * scale
+    bi = torch.randn(3 * H, device=device) * 0.1 * scale
+    bh = torch.randn(3 * H, device=device) * 0.1 * scale
     y, h = custom_gru_v2(x, wi, wh, bi, bh, H, False)
     return y, h
 
@@ -63,14 +66,15 @@ def test_ut_num_005_mixed_extreme_values():
     from oil_gas_ops_prospect.custom_gru_v2 import custom_gru_v2
     H, F_in, T = 8, 3, 10
     torch.manual_seed(123)
-    x = torch.randn(1, T, F_in)
+    device = get_device()
+    x = torch.randn(1, T, F_in, device=device)
     for i in range(T):
         if i % 2 == 0:
             x[0, i, :] *= 100
-    wi = torch.randn(3 * H, F_in) * 0.1
-    wh = torch.randn(3 * H, H) * 0.1
-    bi = torch.randn(3 * H) * 0.1
-    bh = torch.randn(3 * H) * 0.1
+    wi = torch.randn(3 * H, F_in, device=device) * 0.1
+    wh = torch.randn(3 * H, H, device=device) * 0.1
+    bi = torch.randn(3 * H, device=device) * 0.1
+    bh = torch.randn(3 * H, device=device) * 0.1
     y, h = custom_gru_v2(x, wi, wh, bi, bh, H, False)
     assert not torch.isnan(y).any(), "NaN in output with mixed extreme values"
     assert not torch.isinf(y).any(), "Inf in output with mixed extreme values"

@@ -25,15 +25,18 @@ from __future__ import annotations
 
 import torch
 
+from conftest import get_device
+
 
 def _test_shape(B, T, H, F_in):
     from oil_gas_ops_prospect.custom_gru_v2 import custom_gru_v2
     torch.manual_seed(42)
-    x = torch.randn(B, T, F_in)
-    wi = torch.randn(3 * H, F_in) * 0.1
-    wh = torch.randn(3 * H, H) * 0.1
-    bi = torch.randn(3 * H) * 0.1
-    bh = torch.randn(3 * H) * 0.1
+    device = get_device()
+    x = torch.randn(B, T, F_in, device=device)
+    wi = torch.randn(3 * H, F_in, device=device) * 0.1
+    wh = torch.randn(3 * H, H, device=device) * 0.1
+    bi = torch.randn(3 * H, device=device) * 0.1
+    bh = torch.randn(3 * H, device=device) * 0.1
     y, h = custom_gru_v2(x, wi, wh, bi, bh, H, False)
     assert y.shape == (1, B, T, H), f"y shape {y.shape} != (1,{B},{T},{H})"
     assert h.shape == (1, B, H), f"h shape {h.shape} != (1,{B},{H})"
@@ -92,11 +95,12 @@ def test_ut_shape_011_bidirectional_h8():
     H, F_in = 8, 3
     B, T = 2, 50
     torch.manual_seed(42)
-    x = torch.randn(B, T, F_in)
-    wi = torch.randn(2 * 3 * H, F_in) * 0.1
-    wh = torch.randn(2 * 3 * H, H) * 0.1
-    bi = torch.randn(2 * 3 * H) * 0.1
-    bh = torch.randn(2 * 3 * H) * 0.1
+    device = get_device()
+    x = torch.randn(B, T, F_in, device=device)
+    wi = torch.randn(2 * 3 * H, F_in, device=device) * 0.1
+    wh = torch.randn(2 * 3 * H, H, device=device) * 0.1
+    bi = torch.randn(2 * 3 * H, device=device) * 0.1
+    bh = torch.randn(2 * 3 * H, device=device) * 0.1
     y, h = custom_gru_v2(x, wi, wh, bi, bh, H, True)
     assert y.shape == (2, B, T, H), f"Expected (2,{B},{T},{H}), got {y.shape}"
     assert h.shape == (2, B, H), f"Expected (2,{B},{H}), got {h.shape}"

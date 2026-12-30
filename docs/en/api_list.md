@@ -371,6 +371,8 @@ print(left.cpu(), right.cpu())
 
 ## `oil_gas_ops_prospect.custom_gru_v2`
 
+Both 910B and 910C support AscendC forward. PyTorch recomputes the sequence for backward, batching input projections per direction.
+
 ### `custom_gru_v2`
 
 ```python
@@ -725,6 +727,8 @@ print(y.cpu())
 ---
 
 ## `oil_gas_ops_prospect.interpolate`
+
+The 5D float32 trilinear path supports 910B and 910C. Each new device, spatial shape or alignment mode is checked against a one-channel CPU reference. Only successful checks are cached.
 
 ### `interpolate`
 

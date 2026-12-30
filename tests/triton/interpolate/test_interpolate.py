@@ -138,13 +138,13 @@ def test_npu_chunking_matches_torch(monkeypatch):
 def test_npu_bilinear_stays_native(monkeypatch):
     # 4D must never enter the 5D Cube path or poison its process-wide check.
     _force_custom(monkeypatch)
-    monkeypatch.setattr(ti, "_KERNEL_CHECK_OK", None)
+    monkeypatch.setattr(ti, "_VERIFIED_SHAPES", set())
     device = _npu_device()
     x = torch.randn(1, 128, 65, 65, device=device)
     got = bilinear(x, size=(256, 256))
     ref = F.interpolate(x, size=(256, 256), mode="bilinear", align_corners=False)
     torch.testing.assert_close(got, ref, rtol=1e-5, atol=1e-5)
-    assert ti._KERNEL_CHECK_OK is None
+    assert not ti._VERIFIED_SHAPES
 
 
 @pytest.mark.skipif(_npu_device() is None, reason="NPU required")
@@ -156,3 +156,43 @@ def test_npu_small_output_falls_back(monkeypatch):
     got = trilinear(x, size=(64, 64, 64))
     ref = F.interpolate(x, size=(64, 64, 64), mode="trilinear", align_corners=False)
     torch.testing.assert_close(got, ref, rtol=1e-5, atol=1e-5)
+
+
+def test_probe_cache_separates_shapes_and_retries_failures(monkeypatch):
+    monkeypatch.setattr(ti, "_VERIFIED_SHAPES", set())
+    monkeypatch.setattr(ti, "_has_triton", lambda: True)
+    calls = []
+
+    def forward(x, size, align_corners):
+        assert not torch.is_grad_enabled()
+        calls.append((x.shape, size, align_corners))
+        ref = F.interpolate(x, size=size, mode="trilinear", align_corners=align_corners)
+        return ref + 1 if len(calls) == 2 else ref
+
+    monkeypatch.setattr(ti, "_forward_3d", forward)
+    x = torch.randn(1, 2, 3, 4, 5, requires_grad=True)
+    size = (5, 6, 7)
+    assert ti._kernel_fp32_ok(x, size, False)
+    assert ti._kernel_fp32_ok(x[:, :1], size, False)
+    assert not ti._kernel_fp32_ok(x, size, True)
+    assert ti._kernel_fp32_ok(x, size, True)
+    assert ti._kernel_fp32_ok(x, (6, 7, 8), True)
+    assert ti._kernel_fp32_ok(x[:, :, :2], size, True)
+    assert len(calls) == 5
+
+
+def test_probe_exception_is_not_cached(monkeypatch):
+    monkeypatch.setattr(ti, "_VERIFIED_SHAPES", set())
+    monkeypatch.setattr(ti, "_has_triton", lambda: True)
+
+    def fail(*args):
+        raise RuntimeError("probe failed")
+
+    monkeypatch.setattr(ti, "_forward_3d", fail)
+    x = torch.randn(1, 1, 2, 2, 2)
+    monkeypatch.setattr(ti, "_REQUIRE_CUSTOM", False)
+    assert not ti._kernel_fp32_ok(x, (4, 4, 4), False)
+    monkeypatch.setattr(ti, "_REQUIRE_CUSTOM", True)
+    with pytest.raises(RuntimeError, match="probe failed"):
+        ti._kernel_fp32_ok(x, (4, 4, 4), False)
+    assert not ti._VERIFIED_SHAPES

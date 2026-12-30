@@ -35,7 +35,8 @@ def test_npu_only_uses_hardware_check():
         conftest_mod = importlib.import_module('conftest')
 
     with mock.patch.object(conftest_mod, 'HAS_TORCH_NPU', True):
-        with mock.patch.object(torch.npu, 'is_available', return_value=False):
+        with mock.patch.object(torch, 'npu', create=True) as npu:
+            npu.is_available.return_value = False
             mark = conftest_mod.npu_only()
             skip_condition = mark.args[0] if mark.args else mark.kwargs.get('condition', None)
             assert skip_condition is True, (
@@ -53,7 +54,8 @@ def test_npu_hardware_only_consistent_with_npu_only():
         conftest_mod = importlib.import_module('conftest')
 
     with mock.patch.object(conftest_mod, 'HAS_TORCH_NPU', True):
-        with mock.patch.object(torch.npu, 'is_available', return_value=False):
+        with mock.patch.object(torch, 'npu', create=True) as npu:
+            npu.is_available.return_value = False
             mark_npu = conftest_mod.npu_only()
             mark_hw = conftest_mod.npu_hardware_only()
             cond_npu = mark_npu.args[0] if mark_npu.args else None

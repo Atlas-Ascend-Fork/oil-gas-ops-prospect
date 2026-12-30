@@ -371,6 +371,8 @@ print(left.cpu(), right.cpu())
 
 ## `oil_gas_ops_prospect.custom_gru_v2`
 
+910B 和 910C 均支持 AscendC 前向。反向由 PyTorch 重算，按方向一次计算全部输入投影。
+
 ### `custom_gru_v2`
 
 ```python
@@ -725,6 +727,8 @@ print(y.cpu())
 ---
 
 ## `oil_gas_ops_prospect.interpolate`
+
+910B 和 910C 均支持 5D float32 三线性插值。首次使用新设备、空间尺寸或对齐方式时，先用单通道切片与 CPU 对照。仅缓存通过的组合。
 
 ### `interpolate`
 

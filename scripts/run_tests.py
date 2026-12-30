@@ -174,14 +174,14 @@ def _soc_support():
 
 
 def filter_unsupported_soc_ops(items: list[dict], user_ops: set[str]) -> list[dict]:
-    """按卡型收集 NPU 测试，非 AscendC 后端目前只在 A2 上交付。"""
+    """按卡型收集 NPU 测试，A3 额外收集已适配的 Triton 插值测试。"""
     family, allowed, ascendc_ops = _soc_support()
     if allowed is None:
         return items
     kept: list[dict] = []
     for item in items:
         op = item.get("op")
-        if op in allowed or (family == "a2" and op not in ascendc_ops):
+        if op in allowed or (family == "a3" and op == "interpolate") or (family == "a2" and op not in ascendc_ops):
             kept.append(item)
         elif op in user_ops:
             raise SystemExit(f"[test] {family} does not support {op}")

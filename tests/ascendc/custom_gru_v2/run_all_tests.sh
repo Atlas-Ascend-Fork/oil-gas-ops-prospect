@@ -20,6 +20,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${SCRIPT_DIR}"
 FAIL=0
 
+export ASCEND_HOME_PATH="${ASCEND_HOME_PATH:-/usr/local/Ascend/cann-9.0.0}"
+export LD_LIBRARY_PATH="${ASCEND_HOME_PATH}/opp/vendors/customize/op_api/lib:${ASCEND_HOME_PATH}/lib64:${LD_LIBRARY_PATH:-}"
+export ACLNN_CACHE_LIMIT="${ACLNN_CACHE_LIMIT:-0}"
+
 # On NPU, force using compiled kernel — no silent fallback (P1-2)
 if python3 -c "import torch; import torch_npu; exit(0 if torch.npu.is_available() else 1)" 2>/dev/null; then
   export OIL_GAS_OPS_REQUIRE_ASCENDC_CUSTOM_GRU_V2=1

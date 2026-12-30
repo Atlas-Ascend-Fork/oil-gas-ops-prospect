@@ -219,11 +219,11 @@ class SocOperatorListTests(unittest.TestCase):
             from run_tests import filter_unsupported_soc_ops
         finally:
             sys.path.pop(0)
-        items = [{"op": name} for name in ("complex_mul", "custom_gru_v2", "conv3d_custom")]
+        items = [{"op": name} for name in ("complex_mul", "custom_gru_v2", "interpolate", "conv3d_custom")]
         with patch.dict(os.environ, OIL_GAS_OPS_SOC_VERSION="910c"):
-            self.assertEqual(filter_unsupported_soc_ops(items, set()), items[:1])
+            self.assertEqual(filter_unsupported_soc_ops(items, set()), items[:3])
             with self.assertRaises(SystemExit):
-                filter_unsupported_soc_ops(items, {"custom_gru_v2"})
+                filter_unsupported_soc_ops(items, {"conv3d_custom"})
         with patch.dict(os.environ, OIL_GAS_OPS_SOC_VERSION="910b"):
             self.assertEqual(filter_unsupported_soc_ops(items, set()), items)
 

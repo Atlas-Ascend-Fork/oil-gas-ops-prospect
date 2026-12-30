@@ -139,8 +139,8 @@ def _torch_gru_forward(
             bi_list = [bias_ih] * num_dirs
             bh_list = [bias_hh] * num_dirs
 
-    y = torch.empty(num_dirs, B, T, hidden_size, dtype=x.dtype, device=x.device)
-    output_h = torch.empty(num_dirs, B, hidden_size, dtype=x.dtype, device=x.device)
+    sequences = []
+    final_states = []
 
     for d in range(num_dirs):
         h = torch.zeros(B, hidden_size, dtype=x.dtype, device=x.device)
@@ -153,18 +153,27 @@ def _torch_gru_forward(
         else:
             indices = range(T - 1, -1, -1)
 
+        # Only the hidden-state projection depends on the previous step.
+        # Batch input projections for autograd recomputation on the NPU.
+        # Unbind/stack once to avoid copying a full sequence on each backward slice.
+        gates = torch.nn.functional.linear(x, wi, bi).unbind(1)
+        steps = []
         for t in indices:
-            xt = x[:, t, :]
-            gi = torch.nn.functional.linear(xt, wi, bi)
+            gi = gates[t]
             gh = torch.nn.functional.linear(h, wh, bh)
             r = torch.sigmoid(gi[:, :hidden_size] + gh[:, :hidden_size])
             z = torch.sigmoid(gi[:, hidden_size:2*hidden_size] + gh[:, hidden_size:2*hidden_size])
             n = torch.tanh(gi[:, 2*hidden_size:] + r * gh[:, 2*hidden_size:])
             h = (1 - z) * n + z * h
-            y[d, :, t, :] = h
+            steps.append(h)
 
-        output_h[d] = h
+        if d == 1:
+            steps.reverse()
+        sequences.append(torch.stack(steps, dim=1) if steps else x.new_empty((B, 0, hidden_size)))
+        final_states.append(h)
 
+    y = torch.stack(sequences)
+    output_h = torch.stack(final_states)
     if was_2d:
         y = y.squeeze(2)
         output_h = output_h.squeeze(1)

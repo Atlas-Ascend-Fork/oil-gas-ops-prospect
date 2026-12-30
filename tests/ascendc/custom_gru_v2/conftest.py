@@ -15,8 +15,20 @@
 
 from __future__ import annotations
 
+import os
+import runpy
+from contextlib import contextmanager
+from pathlib import Path
+
 import pytest
-import torch
+
+# This directory has its own pytest.ini, so standalone runs miss tests/conftest.py.
+_ROOT = Path(__file__).resolve().parents[3]
+runpy.run_path(str(_ROOT / "scripts" / "local_pkg.py"))["activate"](_ROOT)
+
+import torch  # noqa: E402
+
+collect_ignore = ["test_custom_gru_v2_npu.py"]
 
 
 def _try_import_torch_npu():
@@ -71,6 +83,27 @@ def requires_compiled_kernel():
         not _has_compiled_kernel(),
         reason="requires compiled NPU kernel — CPU fallback is same as reference (P1-2)",
     )
+
+
+@contextmanager
+def cpu_fallback_allowed():
+    """CPU 回退用例在 run_all_tests.sh 打开强制 kernel 时仍要能跑。"""
+    key = "OIL_GAS_OPS_REQUIRE_ASCENDC_CUSTOM_GRU_V2"
+    old = os.environ.get(key)
+    os.environ.pop(key, None)
+    try:
+        yield
+    finally:
+        if old is not None:
+            os.environ[key] = old
+        else:
+            os.environ.pop(key, None)
+
+
+@pytest.fixture
+def allow_cpu_fallback():
+    with cpu_fallback_allowed():
+        yield
 
 
 def maybe_npu_sync():

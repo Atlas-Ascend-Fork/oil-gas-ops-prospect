@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import torch
 
-from conftest import npu_only, requires_compiled_kernel
+from conftest import get_device, npu_only, requires_compiled_kernel
 
 
 def _make_gru_inputs(B, T, H, F_in, seed=42, device="cpu", dtype=torch.float32):
@@ -56,7 +56,7 @@ def _torch_gru_ref(x, weight_ih, weight_hh, bias_ih, bias_hh, H):
     return y, h.unsqueeze(0)
 
 
-def test_ut_bwd_001_gradcheck_double_precision():
+def test_ut_bwd_001_gradcheck_double_precision(allow_cpu_fallback):
     """True gradient verification using torch.autograd.gradcheck in double precision.
 
     gradcheck numerically verifies that the analytical backward matches finite differences.
@@ -77,7 +77,7 @@ def test_ut_bwd_001_gradcheck_double_precision():
     assert passed, "gradcheck failed: analytical backward does not match numerical"
 
 
-def test_ut_bwd_002_gradcheck_batch():
+def test_ut_bwd_002_gradcheck_batch(allow_cpu_fallback):
     from oil_gas_ops_prospect.custom_gru_v2 import custom_gru_v2
 
     B, T, H, F_in = 2, 5, 4, 3
@@ -102,7 +102,7 @@ def test_ut_bwd_003_gradient_atol_rtol():
     from oil_gas_ops_prospect.custom_gru_v2 import custom_gru_v2
 
     B, T, H, F_in = 1, 10, 8, 3
-    x, wi, wh, bi, bh = _make_gru_inputs(B, T, H, F_in, seed=7)
+    x, wi, wh, bi, bh = _make_gru_inputs(B, T, H, F_in, seed=7, device=get_device())
 
     custom_leaves = [t.detach().clone().requires_grad_(True) for t in (x, wi, wh, bi, bh)]
     y_c, h_c = custom_gru_v2(*custom_leaves, H, False)
@@ -125,7 +125,7 @@ def test_ut_bwd_003_gradient_atol_rtol():
 
 def test_ut_bwd_004_weight_grad_nonzero():
     from oil_gas_ops_prospect.custom_gru_v2 import custom_gru_v2
-    x, wi, wh, bi, bh = _make_gru_inputs(1, 10, 8, 3, seed=7)
+    x, wi, wh, bi, bh = _make_gru_inputs(1, 10, 8, 3, seed=7, device=get_device())
     leaves = [t.detach().clone().requires_grad_(True) for t in (x, wi, wh, bi, bh)]
     y, h = custom_gru_v2(*leaves, 8, False)
     y.sum().backward()
@@ -135,7 +135,7 @@ def test_ut_bwd_004_weight_grad_nonzero():
 
 def test_ut_bwd_005_bias_grad_nonzero():
     from oil_gas_ops_prospect.custom_gru_v2 import custom_gru_v2
-    x, wi, wh, bi, bh = _make_gru_inputs(1, 10, 8, 3, seed=7)
+    x, wi, wh, bi, bh = _make_gru_inputs(1, 10, 8, 3, seed=7, device=get_device())
     leaves = [t.detach().clone().requires_grad_(True) for t in (x, wi, wh, bi, bh)]
     y, h = custom_gru_v2(*leaves, 8, False)
     y.sum().backward()
@@ -143,7 +143,7 @@ def test_ut_bwd_005_bias_grad_nonzero():
     assert leaves[4].grad is not None and leaves[4].grad.abs().sum() > 0
 
 
-def test_ut_bwd_006_cpu_fallback_backward():
+def test_ut_bwd_006_cpu_fallback_backward(allow_cpu_fallback):
     from oil_gas_ops_prospect.custom_gru_v2 import custom_gru_v2
     x, wi, wh, bi, bh = _make_gru_inputs(1, 10, 8, 3, seed=99)
     leaves = [t.detach().clone().requires_grad_(True) for t in (x, wi, wh, bi, bh)]
