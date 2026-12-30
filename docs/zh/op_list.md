@@ -21,9 +21,9 @@
 | `RickerWavelet` | AscendC | `aclnnRickerWavelet` / `ricker_wavelet` | [`ascendc/operators/ricker_wavelet/`](../../ascendc/operators/ricker_wavelet/) | Ricker 震源子波生成 | `float32` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/ricker_wavelet_precision_perf.md) |
 | `FusedSoftmaxGrad` | AscendC | `aclnnFusedSoftmaxGrad` / `fused_softmax_grad` / `fused_softmax_grad_` | [`ascendc/operators/fused_softmax_grad/`](../../ascendc/operators/fused_softmax_grad/) | 注意力 softmax JVP；Python API 有独立输出和原地两种形式 | `fp32` / `fp16` / `bf16` / `ND` | Ascend 910B |
 | `SeismicTimePowerGain` | AscendC | `aclnnSeismicTimePowerGain` / `seismic_time_power_gain` | [`ascendc/operators/seismic_time_power_gain/`](../../ascendc/operators/seismic_time_power_gain/) | 地震道时间幂增益 | `float32` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/seismic_time_power_gain_precision_perf.md) |
-| `Conv3DGelu` | AscendC | `aclnnConv3dGeluCustom` / `conv3d_gelu` | [`ascendc/operators/conv3d_gelu/`](../../ascendc/operators/conv3d_gelu/) | `gelu_tanh(conv3d(x, weight, bias))` | `float32` / `NCDHW` | Ascend 910B |
+| `Conv3DGelu` | AscendC | `aclnnConv3dGeluCustom` / `conv3d_gelu` | [`ascendc/operators/conv3d_gelu/`](../../ascendc/operators/conv3d_gelu/) | `gelu_tanh(conv3d(x, weight, bias))` | `float32` / `NCDHW` | Ascend 910B / 910C (`Ascend910_9382`) |
 | `SpectralWhiteningSmooth` | AscendC | `aclnnSpectralWhiteningSmooth` / `spectral_whitening_smooth` | [`ascendc/operators/spectral_whitening_smooth/`](../../ascendc/operators/spectral_whitening_smooth/) | 复数频谱平滑白化 | `complex64` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/spectral_whitening_smooth_precision_perf.md) |
-| `Conv3DGeluGrad` | AscendC | `aclnnConv3dGeluGrad`（由 `conv3d_gelu` 的反向调用） | [`ascendc/operators/conv3d_gelu_grad/`](../../ascendc/operators/conv3d_gelu_grad/) | `dz = dy * gelu'(z)`。反向先重算 conv3d，再调本算子，再做 conv3d 反向 | `float32` / `ND` | Ascend 910B |
+| `Conv3DGeluGrad` | AscendC | `aclnnConv3dGeluGrad`（由 `conv3d_gelu` 的反向调用） | [`ascendc/operators/conv3d_gelu_grad/`](../../ascendc/operators/conv3d_gelu_grad/) | 每次调用完成重算、GELU 反向和卷积求导。A3 六窗路径在本次反向内复用 `dZ` | `float32` / `NCDHW` | Ascend 910B / 910C (`Ascend910_9382`) |
 | `TraceAgcRms` | AscendC | `aclnnTraceAgcRms` / `trace_agc_rms` | [`ascendc/operators/trace_agc_rms/`](../../ascendc/operators/trace_agc_rms/) | 地震道局部均方根自动增益控制 | `float32` / `ND` | [Ascend 910B2 / 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/trace_agc_rms_precision_perf.md) |
 | `CustomGRUV2` | AscendC | `aclnnCustomGRUV2` / `custom_gru_v2` | [`ascendc/operators/custom_gru_v2/`](../../ascendc/operators/custom_gru_v2/) | 单层 GRU 融合 kernel（gate 行序 [r; z; n] 与 PyTorch nn.GRU 一致，tanh 用 2·sigmoid(2x)−1 稳定形式），单向/双向，反向由 Python autograd 承担 | `float32` / `ND` | Ascend 910B |
 | `TraceLinearDetrend` | AscendC | `aclnnTraceLinearDetrend` / `trace_linear_detrend` | [`ascendc/operators/trace_linear_detrend/`](../../ascendc/operators/trace_linear_detrend/) | 地震道线性去趋势 | `float32` / `ND` | [Ascend 910B3 / 910C (`Ascend910_9382`)](../../tests/reports/trace_linear_detrend_precision_perf.md) |
@@ -384,7 +384,7 @@ y = \text{gelu}_{\tanh}(\text{conv3d}(x, W, b))
 \text{gelu}_{\tanh}(x) = \frac{x}{1 + \exp(-1.5957691216057308\,(x + 0.044715\, x^3))}
 \]
 
-1×1、stride=1、padding=0，且输入通道不少于 8、输出通道不超过 64 时，GELU 直接写进用户输出。其余形状沿输出深度每次只算一个平面，私有格式缓冲只跟这一平面走。反向不保存预激活，由 `Conv3DGeluGrad` 在一次调用里重算 conv3d、做 GELU 反向，再做 conv3d 反向。
+1×1 卷积在步长和膨胀均为 1、填充为 0 时直接写入 NCDHW 输出。大体积可按输出深度分窗。默认 `policy="memory"` 不跨前反向保存预激活，按整幅、样本或窗口重算。A3 的 64×256² 六窗路径在反向期间临时缓存相邻窗口共享的 `dZ`。`policy="speed"` 保存 FP32 预激活。
 
 #### 输入输出
 
@@ -397,7 +397,7 @@ y = \text{gelu}_{\tanh}(\text{conv3d}(x, W, b))
 
 #### 约束
 
-- 只支持 `float32`、`groups=1`。`groups` 不是 1，或 `stride` / `padding` / `dilation` 的长度不是 1 或 3，会抛 `ValueError`。`padding_mode` 不是 `zeros` 时由 Python 先做 pad。
+- 只支持 `float32`、`groups=1`。`groups` 不是 1，或 `stride` / `padding` / `dilation` 的长度不是 1 或 3，会抛 `ValueError`。`padding_mode` 不是 `zeros` 时由 Python 先做 pad。`policy` 只接受 `"memory"` 和 `"speed"`。
 - 精度验收相对 CPU `F.gelu(F.conv3d(...), approximate="tanh")`，且关闭 `torch_npu.npu.conv.allow_hf32`，相对误差 `< 1e-5`。见 [`tests/ascendc/conv3d_gelu/`](../../tests/ascendc/conv3d_gelu/)。
 - 必测 shape 与原 `oil_gas_ops` conv3d_gelu 用例一致，包含 `(2, 32, 160, 160, 160)`、kernel `3×3×3`。
 

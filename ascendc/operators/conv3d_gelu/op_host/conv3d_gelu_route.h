@@ -16,8 +16,8 @@
 /**
  * Conv3DGelu 路径选择。host tiling 与 aclnn 必须用同一套条件。
  *
- * 1×1 直写只在实测快过私有格式往返时启用：Cin 太小或 Cout 太大时，
- * NCDHW pointwise cube 比 CANN conv3d 慢。
+ * 1×1 在 tiling 引擎里是 pointwise，只接受 NCDHW。stride=1、padding=0
+ * 时走直写；通道数不再作为开关，否则私有格式路径会 tiling 失败。
  * 小通道向量直算已实现但逐行 Gather 比 CANN conv3d 慢数倍，默认关闭。
  */
 
@@ -41,8 +41,9 @@ inline bool Conv3dGeluUseDirect1x1(int64_t cin, int64_t cout, int64_t groups, in
             return false;
         }
     }
-    // enc 1→32（Cin=1）和 latent 256→512（Cout=512）直写会慢于拆开的 conv。
-    return cin >= 8 && cout <= 64;
+    (void)cin;
+    (void)cout;
+    return true;
 }
 
 // 全分辨率、通道很小的 3×3 用 HW 按行切。k≠3 或通道更大时实测更慢，不走这条。

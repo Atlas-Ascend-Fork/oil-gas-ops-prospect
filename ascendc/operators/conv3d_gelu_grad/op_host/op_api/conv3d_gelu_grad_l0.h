@@ -22,6 +22,8 @@ namespace l0op {
 
 const aclTensor* Conv3DGeluGrad(const aclTensor* z, const aclTensor* gradY, aclOpExecutor* executor);
 
+bool StoreDz(const aclTensor* z, const aclTensor* gradY, const aclTensor* out, aclOpExecutor* executor);
+
 } // namespace l0op
 
 #endif // OP_API_CONV3D_GELU_GRAD_L0_H

@@ -46,4 +46,10 @@ const aclTensor* Conv3DGeluGrad(const aclTensor* z, const aclTensor* gradY, aclO
     return dz;
 }
 
+bool StoreDz(const aclTensor* z, const aclTensor* gradY, const aclTensor* out, aclOpExecutor* executor)
+{
+    auto dz = const_cast<aclTensor*>(out);
+    return ADD_TO_LAUNCHER_LIST_AICORE(Conv3DGeluGrad, OP_INPUT(z, gradY), OP_OUTPUT(dz)) == ACLNN_SUCCESS;
+}
+
 } // namespace l0op

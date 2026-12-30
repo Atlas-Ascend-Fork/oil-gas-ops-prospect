@@ -267,6 +267,10 @@
       "run": "examples/aclnn/conv3d_gelu/run.sh"
     },
     {
+      "op": "conv3d_gelu_grad",
+      "run": "examples/aclnn/conv3d_gelu_grad/run.sh"
+    },
+    {
       "op": "seismic_time_power_gain",
       "run": "examples/aclnn/seismic_time_power_gain/run.sh"
     },

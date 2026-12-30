@@ -2,7 +2,7 @@
 
 English | [简体中文](precision_acceptance_report.md)
 
-Filled from the [precision acceptance template](../../../../docs/en/develop/precision_acceptance_template.md). All 15 shapes were run on device in one process. Every forward relative error is `< 1e-5`. After the first chunked backward in a process is computed once and discarded, every input-gradient max absolute error is `< 1e-4`.
+Filled from the [precision acceptance template](../../../../docs/en/develop/precision_acceptance_template.md). All 15 shapes were run on device in one process. Every forward relative error is `< 1e-5`. Every input-gradient max absolute error is `< 1e-4`. The default policy is `memory`.
 
 ---
 
@@ -11,20 +11,21 @@ Filled from the [precision acceptance template](../../../../docs/en/develop/prec
 | Item | Content |
 |------|---------|
 | operator / OpType | `conv3d_gelu` / `Conv3DGelu`, backward `Conv3DGeluGrad` |
-| backend | AscendC (forward MIX cube+vector; GELU backward is AIV) |
-| related Issue | none |
+| backend | AscendC (forward MIX cube+vector; GELU backward is AIV). Some large A2 shapes use window stores |
+| related Issue | [#22](https://gitcode.com/cann/oil-gas-ops-prospect/issues/22), [#53](https://gitcode.com/cann/oil-gas-ops-prospect/issues/53) |
 | CANN version | 9.0.0 |
 | SoC model | Ascend 910B2 (OPP built for `Ascend910B1`) |
 | driver / firmware | npu-smi 26.0.rc1 / firmware 9.0.0.0.205 |
 | `torch` / `torch_npu` | 2.7.1+cpu / 2.7.1.post4 |
-| tester | this machine, container `ascend-npu-ha`, `ASCEND_RT_VISIBLE_DEVICES=7` |
-| test date | 2026-10-28 |
+| tester | 910B2 device |
+| test date | 2026-12-30 |
+| commit | numbers are from the 910B2 rerun of `8b8e43a`. Later commits only merge the master report-script fix and do not change this operator |
 
-Command: `python3 -u tests/ascendc/conv3d_gelu/test_conv3d_gelu_npu.py --mode all`.
+Command: `python3 -u tests/ascendc/conv3d_gelu/test_conv3d_gelu_npu.py --mode all --policy memory`.
 
 `ACLNN_CACHE_LIMIT=0` is set before Python starts. `OIL_GAS_OPS_CONV3D_GELU_IMPL=ascendc`, `OIL_GAS_OPS_REQUIRE_ASCENDC_CONV3D_GELU=1`, `torch_npu.npu.conv.allow_hf32=False`.
 
-Outputs up to 256MB run in one launch. Larger outputs are cut along D at about 48MB. The first chunked backward in a process is run twice and the first result is dropped.
+The default `policy="memory"` does not keep the pre-activation. Small outputs run in one launch. Larger outputs are split along D. On A2, window stores are enabled only for `(1,32,96,192,192)` and `(2,32,160,160,160)`. The backward calls `aclnnConv3dGeluGrad`, which recomputes the convolution, applies the GELU derivative, and writes the convolution gradients. The pre-activation stays in the workspace. A2 and A3 submit queued copies before the direct ACLNN call and no longer drop the first chunked result.
 
 ## 2. Reference
 
@@ -32,13 +33,13 @@ Outputs up to 256MB run in one launch. Larger outputs are cut along D at about 4
 |------|---------|
 | reference | `F.gelu(F.conv3d(...), approximate="tanh")` |
 | device | forward precision: CPU float32. Backward, latency, and memory: the split `F.conv3d` + `F.gelu` on the same NPU |
-| comparison | relative error `max(\|y_op-y_cpu\|) / max(\|y_cpu\|)`, threshold `< 1e-5`. Input gradient uses max absolute error, threshold `< 1e-4` |
+| comparison | relative error `max(\|y_op-y_cpu\|) / max(\|y_cpu\|)`, threshold `< 1e-5`. The input gradient uses maximum absolute error. Weight and bias gradients each use relative L2 error. All three thresholds are `< 1e-4` |
 
 CPU `nn.GELU()` defaults to erf and is not the reference. HF32 is disabled. Every case has bias except `k3_24`, `k_dilate`, and `k_replicate`.
 
 ## 3. Precision
 
-Forward **15/15**. Data type is `float32`, format is `NCDHW`, `groups=1`.
+Forward **15/15**. Data type is `float32`, format is `NCDHW`, `groups=1`. Policy is `memory`.
 
 ### Forward
 
@@ -62,53 +63,53 @@ Forward **15/15**. Data type is `float32`, format is `NCDHW`, `groups=1`.
 
 ### Backward
 
-The compared tensor is the input gradient. The reference is autograd of the split path on the same NPU. The gate is max absolute error `< 1e-4`. Weight gradients are excluded because of NPU atomic-add noise.
-
-`k3_96x192` is the first chunked backward in the process. Before the extra full-pass discard its first user-visible error was `1.54e2`. After that discard the same call is `8.39e-5`.
+The compared tensor is the input gradient. The reference is autograd of the split path on the same NPU. The gate is max absolute error `< 1e-4`. The test checks the relative L2 errors of `dW` and, when a bias is present, `db` separately. Each must be `< 1e-4`. In this run every `dW` relative L2 is below `1.2e-6` and every `db` relative L2 is below `5.6e-7`.
 
 | # | shape | dtype | output | max absolute error | threshold | result |
 |---|-------|-------|--------|--------------------|-----------|--------|
-| 1 | k3_16 | float32 | `grad_x` | 0 | `< 1e-4` | PASS |
+| 1 | k3_16 | float32 | `grad_x` | 3.05e-05 | `< 1e-4` | PASS |
 | 2 | k3_32 | float32 | `grad_x` | 3.82e-05 | `< 1e-4` | PASS |
 | 3 | k3_24 | float32 | `grad_x` | 3.05e-05 | `< 1e-4` | PASS |
 | 4 | k1_latent | float32 | `grad_x` | 2.15e-05 | `< 1e-4` | PASS |
 | 5 | k1_wide | float32 | `grad_x` | 2.48e-05 | `< 1e-4` | PASS |
 | 6 | k3_fullres_chunk | float32 | `grad_x` | 4.58e-05 | `< 1e-4` | PASS |
-| 7 | k3_96x192 | float32 | `grad_x` | 8.39e-05 | `< 1e-4` | PASS |
-| 8 | k3_128x160 | float32 | `grad_x` | 9.16e-05 | `< 1e-4` | PASS |
-| 9 | k3_64x256 | float32 | `grad_x` | 9.92e-05 | `< 1e-4` | PASS |
-| 10 | k3_n2_112 | float32 | `grad_x` | 8.39e-05 | `< 1e-4` | PASS |
-| 11 | k3_160 | float32 | `grad_x` | 9.16e-05 | `< 1e-4` | PASS |
+| 7 | k3_96x192 | float32 | `grad_x` | 4.58e-05 | `< 1e-4` | PASS |
+| 8 | k3_128x160 | float32 | `grad_x` | 4.58e-05 | `< 1e-4` | PASS |
+| 9 | k3_64x256 | float32 | `grad_x` | 4.96e-05 | `< 1e-4` | PASS |
+| 10 | k3_n2_112 | float32 | `grad_x` | 7.63e-05 | `< 1e-4` | PASS |
+| 11 | k3_160 | float32 | `grad_x` | 4.96e-05 | `< 1e-4` | PASS |
 | 12 | k_stride | float32 | `grad_x` | 1.34e-05 | `< 1e-4` | PASS |
 | 13 | k_dilate | float32 | `grad_x` | 5.90e-06 | `< 1e-4` | PASS |
 | 14 | k_asym | float32 | `grad_x` | 4.17e-06 | `< 1e-4` | PASS |
 | 15 | k_replicate | float32 | `grad_x` | 9.30e-06 | `< 1e-4` | PASS |
 
-`groups!=1` and a `stride` / `padding` / `dilation` whose length is not 1 or 3 raise `ValueError`. Empty tensors, non-contiguous inputs, and illegal data types are not covered.
+`groups!=1` and a `stride` / `padding` / `dilation` whose length is not 1 or 3 raise `ValueError`. Public-parameter checks passed 3/3. Empty tensors, non-contiguous inputs, and illegal data types are not in the 15 official shapes.
 
 ## 4. Performance
 
-Forward latency against one split forward on the same NPU. One warmup, then 2 timed iterations (3 when the spatial edge is below 128), with `torch.npu.synchronize()` around the timing. These numbers are forward only. They do not include the backward recompute.
+Forward latency against one split forward on the same NPU. The official entry measures native and fused forwards alternately and takes the median of each side. These numbers are forward only. Policy is `memory`.
 
 | # | shape | dtype | reference (ms) | this operator (ms) | speedup | note |
 |---|-------|-------|----------------|--------------------|---------|------|
-| 1 | k3_16 | float32 | 0.44 | 0.43 | 1.02 | one launch |
-| 2 | k3_32 | float32 | 0.46 | 0.54 | 0.85 | one launch |
-| 3 | k3_24 | float32 | 0.52 | 0.62 | 0.84 | one launch |
-| 4 | k1_latent | float32 | 0.54 | 0.44 | 1.23 | 1×1 direct write, gate `> 1.05` |
-| 5 | k1_wide | float32 | 0.46 | 0.38 | 1.21 | 1×1 direct write, gate `> 1.05` |
-| 6 | k3_fullres_chunk | float32 | 2.36 | 2.28 | 1.04 | one launch |
-| 7 | k3_96x192 | float32 | 5.85 | 8.80 | 0.66 | cut along D |
-| 8 | k3_128x160 | float32 | 5.73 | 7.97 | 0.72 | cut along D |
-| 9 | k3_64x256 | float32 | 4.61 | 5.26 | 0.88 | cut along D |
-| 10 | k3_n2_112 | float32 | 6.11 | 7.95 | 0.77 | cut along D |
-| 11 | k3_160 | float32 | 13.76 | 19.71 | 0.70 | cut along D |
-| 12 | k_stride | float32 | 0.43 | 0.46 | 0.95 | stride `(2,1,1)` |
-| 13 | k_dilate | float32 | 0.43 | 0.46 | 0.93 | dilation `(2,1,1)` |
-| 14 | k_asym | float32 | 0.45 | 0.45 | 1.01 | asymmetric kernel |
-| 15 | k_replicate | float32 | 0.53 | 0.58 | 0.91 | Python pads first |
+| 1 | k3_16 | float32 | 0.421 | 0.448 | 0.94 | one launch |
+| 2 | k3_32 | float32 | 0.442 | 0.466 | 0.95 | one launch |
+| 3 | k3_24 | float32 | 0.412 | 0.432 | 0.95 | one launch |
+| 4 | k1_latent | float32 | 0.389 | 0.308 | 1.26 | 1×1 direct write, gate `> 1.05` |
+| 5 | k1_wide | float32 | 0.390 | 0.308 | 1.26 | 1×1 direct write, gate `> 1.05` |
+| 6 | k3_fullres_chunk | float32 | 2.363 | 2.251 | 1.05 | depth windows |
+| 7 | k3_96x192 | float32 | 5.863 | 5.961 | 0.98 | cut along D |
+| 8 | k3_128x160 | float32 | 5.716 | 6.543 | 0.87 | cut along D |
+| 9 | k3_64x256 | float32 | 4.645 | 5.172 | 0.90 | cut along D |
+| 10 | k3_n2_112 | float32 | 6.107 | 6.778 | 0.90 | cut along D |
+| 11 | k3_160 | float32 | 13.679 | 14.127 | 0.97 | cut along D |
+| 12 | k_stride | float32 | 0.380 | 0.430 | 0.88 | stride `(2,1,1)` |
+| 13 | k_dilate | float32 | 0.377 | 0.425 | 0.89 | dilation `(2,1,1)` |
+| 14 | k_asym | float32 | 0.378 | 0.429 | 0.88 | asymmetric kernel |
+| 15 | k_replicate | float32 | 0.464 | 0.539 | 0.86 | Python pads first |
 
-Both 1×1 direct-write cases are above 1.05. The five chunked shapes run at 0.66× to 0.88× the split forward.
+Both 1×1 direct-write speedups are `1.26` and `1.26`, above 1.05. The five large chunked shapes run at 0.87× to 0.98× the split forward. Those five are not required to be faster. Against master on the same card they are all faster: `k3_96x192` `8.785→5.961 ms`, `k3_128x160` `7.969→6.543 ms`, `k3_64x256` `5.353→5.172 ms`, `k3_n2_112` `7.974→6.778 ms`, `k3_160` `19.624→14.127 ms`.
+
+`policy="speed"` passes precision on A2, but `k1_latent` / `k1_wide` are about `0.84x` and miss the `1.05` gate. The default path remains `memory`.
 
 ## 5. Memory
 
@@ -122,19 +123,19 @@ Forward peak is `max_memory_allocated` during the call, including inputs that ar
 | k1_latent | 4.0 | 22.0 | 22.0 | 8.0 | 4.0 | 4.0 |
 | k1_wide | 2.0 | 22.0 | 22.0 | 4.0 | 2.0 | 2.0 |
 | k3_fullres_chunk | 160.0 | 656.2 | 656.2 | 320.0 | 160.0 | 160.0 |
-| k3_96x192 | 432.0 | 1744.2 | 1079.1 | 864.0 | 432.0 | 432.0 |
-| k3_128x160 | 400.0 | 1616.2 | 1017.1 | 800.0 | 400.0 | 400.0 |
+| k3_96x192 | 432.0 | 1744.2 | 1332.1 | 864.0 | 432.0 | 432.0 |
+| k3_128x160 | 400.0 | 1616.2 | 980.1 | 800.0 | 400.0 | 400.0 |
 | k3_64x256 | 512.0 | 1552.1 | 992.1 | 1024.0 | 512.0 | 512.0 |
-| k3_n2_112 | 700.0 | 2116.1 | 1361.0 | 1400.0 | 700.0 | 700.0 |
-| k3_160 | 1000.0 | 4016.2 | 2416.2 | 2000.0 | 1000.0 | 1000.0 |
+| k3_n2_112 | 700.0 | 2116.1 | 1304.6 | 1400.0 | 700.0 | 700.0 |
+| k3_160 | 1000.0 | 4016.2 | 2342.7 | 2000.0 | 1000.0 | 1000.0 |
 
-Below 256MB the forward peak matches the split path and held memory drops by one activation. The five chunked shapes also have a lower forward peak. `160³` drops from 4016 MB to 2416 MB, and held memory drops from 2000 MB to 1000 MB.
+Below the one-launch size the forward peak matches the split path and held memory drops by one activation. The five chunked shapes also have a lower forward peak. `160³` drops from 4016.2 MB to 2342.7 MB, and held memory drops from 2000 MB to 1000 MB. Issue #53 asks for a `k3_160` peak of 2416 MB; this run meets that target. `k3_96x192` peak is 1332.1 MB, higher than master on the same card at 1079.1 MB, and still below the split path at 1744.2 MB.
 
 ## 6. Conclusion
 
 - [x] Precision passes: forward 15/15, input gradient 15/15
-- [x] 1×1 direct-write speedups are `1.23` and `1.21`, both above 1.05
-- [x] The five chunked shapes use less forward-peak and held memory than the split path
-- [x] Open items are minor: weight-gradient noise, uncovered empty or non-contiguous inputs, and one forward spike to relative error 0.98 on `k3_96x192` that did not reproduce in a fresh process (1.36e-6)
+- [x] 1×1 direct-write speedups are `1.26` and `1.26`, both above 1.05
+- [x] The five chunked shapes use less forward-peak and held memory than the split path. On `k3_160`, held memory drops from 2000 MB to 1000 MB and peak drops from 4016.2 MB to 2342.7 MB
+- [x] Open items are minor: weight-gradient noise, uncovered empty or non-contiguous inputs, A2 `speed` 1×1 below 1.05, and first-launch priming on unrecognized platforms
 
 Overall: **pass**

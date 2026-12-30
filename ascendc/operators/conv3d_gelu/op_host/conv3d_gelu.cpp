@@ -18,7 +18,7 @@
  *
  * conv3d + GELU 融合算子（高性能 float32/HF32）。cube 阶段复用 conv3d_v2 的解耦 tiling
  * 引擎与 kernel；vector 阶段对 conv 输出逐元素做 tanh 近似 GELU。
- * 目标平台: ascend910b；x/y 为 NDC1HWC0，filter 为 FRACTAL_Z_3D，bias 为 ND。
+ * 目标平台: ascend910b / ascend910_93；x/y 为 NDC1HWC0，filter 为 FRACTAL_Z_3D，bias 为 ND。
  */
 
 #include <cstring>
@@ -186,7 +186,9 @@ static ge::graphStatus Conv3dGeluTilingFunc(gert::TilingContext* context)
     if (engine.platformInfo_.l2Rate == 0) {
         engine.platformInfo_.l2Rate = 1;
     }
-    engine.platformInfo_.socVersion = "ascend910b";
+    engine.platformInfo_.socVersion = ascendcPlatform.GetSocVersion() == platform_ascendc::SocVersion::ASCEND910_93 ?
+                                          "ascend910_93" :
+                                          "ascend910b";
     engine.SetInitialized(true);
 
     bool hasBias = context->GetOptionalInputShape(kInputBias) != nullptr;
@@ -391,6 +393,7 @@ public:
             .ExtendCfgInfo("aclnnSupport.value", "support_aclnn")
             .ExtendCfgInfo("jitCompile.flag", "false");
         this->AICore().AddConfig("ascend910b", cfg);
+        this->AICore().AddConfig("ascend910_93", cfg);
     }
 };
 

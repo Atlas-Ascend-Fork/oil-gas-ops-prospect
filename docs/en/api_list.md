@@ -986,6 +986,7 @@ def conv3d_gelu(
     *,
     padding_mode: str = "zeros",
     enable_hf32: bool = False,
+    policy: str = "memory",
 ) -> torch.Tensor
 ```
 
@@ -1000,8 +1001,11 @@ def conv3d_gelu(
 | `groups` | `int` | only `1` is supported. Any other value raises `ValueError` |
 | `padding_mode` | `str` | when not `zeros`, pad first, then convolve |
 | `enable_hf32` | `bool` | default `False`. Precision checks must keep it off |
+| `policy` | `str` | default `"memory"`: the pre-activation is not saved and the backward recomputes it. `"speed"` keeps the FP32 pre-activation. Any other value raises `ValueError` |
 
-The backward does not save the pre-activation. On NPU it calls the fused operator `Conv3DGeluGrad`: recompute conv3d without GELU, apply the GELU backward, then the conv3d backward, producing `dx`, `dW` and `db`. Off NPU, or when the extension is not installed, it falls back to autograd of `F.conv3d` + `F.gelu(approximate="tanh")`.
+On NPU, the default `memory` path saves only the input, weights and optional bias for backward. It processes the full volume, individual samples or depth windows. Each ACLNN call recomputes the convolution, evaluates the GELU derivative and returns the requested `dx`, `dW` and `db`. The six-window A3 path for 64×256² temporarily caches `dZ` across adjacent windows and streams within one backward pass. Neither `Z` nor `dZ` is exposed as a user output or retained across training steps.
+
+`speed` keeps the FP32 pre-activation and requires HF32 to be disabled. Non-NPU inputs use autograd with `F.conv3d` and `F.gelu(approximate="tanh")`. In automatic mode, `memory` also uses this implementation if the extension is unavailable and fallback is allowed.
 
 CANN 9 caches aclnn output addresses, so a later shape can read the wrong result. Export `ACLNN_CACHE_LIMIT=0` before starting Python and before `import torch`. A `setdefault` after the process has already initialized ACL cannot close that cache.
 
@@ -1106,7 +1110,7 @@ Once the OPP `.run` package is installed, the CANN side uses the standard two-ph
 | `aclnnSeismicTimePowerGain` / `aclnnSeismicTimePowerGainGetWorkspaceSize` | `SeismicTimePowerGain` | `x, t0_bits, dt_bits, p_bits → y` | `float32` / `ND` The binding preserves the double bit pattern of each scalar in an int64. |
 | `aclnnConv3dGeluCustom` / `aclnnConv3dGeluCustomGetWorkspaceSize` | `Conv3DGelu` | `x, weight, bias, stride, padding, dilation, groups → y` | inputs and output are `float32` / `NCDHW`; `bias` may be empty |
 | `aclnnSpectralWhiteningSmooth` / `aclnnSpectralWhiteningSmoothGetWorkspaceSize` | `SpectralWhiteningSmooth` | `z, window, epsilon → y` | `complex64` / `ND` |
-| `aclnnConv3dGeluGrad` / `aclnnConv3dGeluGradGetWorkspaceSize` | `Conv3DGeluGrad` | `dy, x, weight, bias → dx, dW, db` | recompute conv3d, then GELU backward, then conv3d backward |
+| `aclnnConv3dGeluGrad` / `aclnnConv3dGeluGradGetWorkspaceSize` | `Conv3DGeluGrad` | `dy, x, weight, bias → dx, dW, db` | one call recomputes, applies the GELU backward and writes the conv gradients; `z` and `dz` are not exposed |
 | `aclnnTraceAgcRms` / `aclnnTraceAgcRmsGetWorkspaceSize` | `TraceAgcRms` | `x, window, epsilon → y` | `float32` / `ND` |
 | `aclnnROIAlignRotated` / `aclnnROIAlignRotatedGetWorkspaceSize` | `ROIAlignRotated` | `input, rois, spatial_scale, pooled_height, pooled_width, sampling_ratio → out` | output `[K,C,PH,PW]` |
 | `aclnnTraceLinearDetrend` / `aclnnTraceLinearDetrendGetWorkspaceSize` | `TraceLinearDetrend` | `x → residual` | `float32` / `ND` |

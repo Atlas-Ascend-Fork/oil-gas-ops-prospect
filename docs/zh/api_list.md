@@ -983,6 +983,7 @@ def conv3d_gelu(
     *,
     padding_mode: str = "zeros",
     enable_hf32: bool = False,
+    policy: str = "memory",
 ) -> torch.Tensor
 ```
 
@@ -997,8 +998,11 @@ def conv3d_gelu(
 | `groups` | `int` | 只支持 `1`。其他值抛 `ValueError` |
 | `padding_mode` | `str` | 非 `zeros` 时先 pad 再卷积 |
 | `enable_hf32` | `bool` | 默认 `False`。精度对拍必须保持关闭 |
+| `policy` | `str` | 默认 `"memory"`：不保存预激活，反向重算。`"speed"` 保存 FP32 预激活。其他值抛 `ValueError` |
 
-反向不保存卷积预激活。NPU 上先重算一次不带 GELU 的 conv3d 得到预激活，再用 `Conv3DGeluGrad` 做 GELU 反向，最后做 conv3d 反向，得到 `dx`、`dW`、`db`。非 NPU 或扩展未安装时回退到 `F.conv3d` + `F.gelu(approximate="tanh")` 的 autograd。
+默认 `memory` 路径在 NPU 上只为反向保存输入、权重和可选偏置。反向按整幅、样本或深度窗口调度。每次 ACLNN 调用在内部重算卷积、计算 GELU 导数并按需输出 `dx`、`dW`、`db`。A3 的 64×256² 六窗路径在同一次反向中临时缓存 `dZ`，供相邻窗口和两条流复用。`Z` 和 `dZ` 均不作为用户输出，也不跨训练步保留。
+
+`speed` 保留 FP32 预激活，要求关闭 HF32。非 NPU 输入走 `F.conv3d` 和 `F.gelu(approximate="tanh")` 的自动求导。自动选择后端且允许回退时，`memory` 路径在扩展不可用时也使用该实现。
 
 两段式生成接口是 `aclnnConv3DGelu`（`aclnn` + OpType）。`aclnnConv3dGeluCustom` 是额外的 L2：直接收 NCDHW，在同一个 executor 里做 TransData 再调 `Conv3DGelu`。加 `Custom` 是为了和生成接口、以及 CANN 里已有的 conv3d aclnn 分开，不是把 OpType 改名。
 
@@ -1106,7 +1110,7 @@ TensorMask `SwapAlign2Nat`。`x [N,C,H,W]` 且 `C` 为完全平方数；返回
 | `aclnnSeismicTimePowerGain` / `aclnnSeismicTimePowerGainGetWorkspaceSize` | `SeismicTimePowerGain` | `x, t0_bits, dt_bits, p_bits → y` | `float32` / `ND` 绑定将浮点属性的 double 位模式原样传入 int64。 |
 | `aclnnConv3dGeluCustom` / `aclnnConv3dGeluCustomGetWorkspaceSize` | `Conv3DGelu` | `x, weight, bias, stride, padding, dilation, groups → y` | 输入输出为 `float32` / `NCDHW`；`bias` 可为空 |
 | `aclnnSpectralWhiteningSmooth` / `aclnnSpectralWhiteningSmoothGetWorkspaceSize` | `SpectralWhiteningSmooth` | `z, window, epsilon → y` | `complex64` / `ND` |
-| `aclnnConv3dGeluGrad` / `aclnnConv3dGeluGradGetWorkspaceSize` | `Conv3DGeluGrad` | `dy, x, weight, bias → dx, dW, db` | 先重算 conv3d，再 GELU 反向，再 conv3d 反向 |
+| `aclnnConv3dGeluGrad` / `aclnnConv3dGeluGradGetWorkspaceSize` | `Conv3DGeluGrad` | `dy, x, weight, bias → dx, dW, db` | 一次调用内重算、GELU 反向并写出卷积梯度；`z`、`dz` 不暴露 |
 | `aclnnTraceAgcRms` / `aclnnTraceAgcRmsGetWorkspaceSize` | `TraceAgcRms` | `x, window, epsilon → y` | `float32` / `ND` |
 | `aclnnROIAlignRotated` / `aclnnROIAlignRotatedGetWorkspaceSize` | `ROIAlignRotated` | `input, rois, spatial_scale, pooled_height, pooled_width, sampling_ratio → out` | 输出 `[K,C,PH,PW]` |
 | `aclnnTraceLinearDetrend` / `aclnnTraceLinearDetrendGetWorkspaceSize` | `TraceLinearDetrend` | `x → residual` | `float32` / `ND` |

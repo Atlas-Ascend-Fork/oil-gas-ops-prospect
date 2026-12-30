@@ -10,9 +10,9 @@ fused_bias_softmax	FusedBiasSoftmax	fused_bias_softmax.cpp	a2
 muscl_minmod_reconstruct	MusclMinmodReconstruct	muscl_minmod_reconstruct.cpp	a2,a3
 fused_softmax_grad	FusedSoftmaxGrad	fused_softmax_grad.cpp	a2
 phase_unwrap_1d	PhaseUnwrap1d	phase_unwrap_1d.cpp	a2,a3
-conv3d_gelu	Conv3DGelu	conv3d_gelu.cpp	a2
+conv3d_gelu	Conv3DGelu	conv3d_gelu.cpp	a2,a3
 ricker_wavelet	RickerWavelet	ricker_wavelet.cpp	a2,a3
-conv3d_gelu_grad	Conv3DGeluGrad	conv3d_gelu_grad.cpp	a2
+conv3d_gelu_grad	Conv3DGeluGrad	conv3d_gelu_grad.cpp	a2,a3
 seismic_time_power_gain	SeismicTimePowerGain	seismic_time_power_gain.cpp	a2,a3
 custom_gru_v2	CustomGRUV2	custom_gruv2.cpp	a2
 spectral_whitening_smooth	SpectralWhiteningSmooth	spectral_whitening_smooth.cpp	a2,a3

@@ -25,11 +25,11 @@
 #include "tiling/platform/platform_ascendc.h"
 
 #include "../op_kernel/conv3d_gelu_grad_tiling.h"
+#include "conv3d_gelu_grad_tiling_core.h"
 
 namespace {
 
 constexpr uint32_t kInputZ = 0;
-constexpr int64_t kUbFactor = 1024;
 
 } // namespace
 
@@ -51,16 +51,11 @@ static ge::graphStatus Conv3DGeluGradTilingFunc(gert::TilingContext* context)
     }
     platform_ascendc::PlatformAscendC platform(context->GetPlatformInfo());
     int64_t aivNum = static_cast<int64_t>(platform.GetCoreNumAiv());
-    if (aivNum <= 0) {
-        aivNum = 1;
+    Conv3DGeluGradHost::Conv3DGeluGradPlan plan;
+    if (!Conv3DGeluGradHost::ComputeConv3DGeluGradTilingCore(total, aivNum, plan)) {
+        return ge::GRAPH_FAILED;
     }
-    int64_t blockFactor = (total + aivNum - 1) / aivNum;
-    blockFactor = (blockFactor + 7) / 8 * 8;
-
-    Conv3DGeluGradTilingData tilingData{};
-    tilingData.totalNum = total;
-    tilingData.blockFactor = blockFactor;
-    tilingData.ubFactor = kUbFactor;
+    Conv3DGeluGradTilingData tilingData = plan.tiling;
 
     gert::TilingData* rawTiling = context->GetRawTilingData();
     if (rawTiling == nullptr || rawTiling->GetCapacity() < sizeof(tilingData)) {
@@ -70,7 +65,7 @@ static ge::graphStatus Conv3DGeluGradTilingFunc(gert::TilingContext* context)
         return ge::GRAPH_FAILED;
     }
     rawTiling->SetDataSize(sizeof(tilingData));
-    context->SetBlockDim(static_cast<uint32_t>(aivNum));
+    context->SetBlockDim(plan.blockDim);
     context->SetTilingKey(0);
     size_t* workspaces = context->GetWorkspaceSizes(1);
     if (workspaces == nullptr) {
@@ -111,19 +106,19 @@ public:
     {
         this->Input("z")
             .ParamType(REQUIRED)
-            .DataType({ge::DT_FLOAT})
-            .Format({ge::FORMAT_ND})
-            .UnknownShapeFormat({ge::FORMAT_ND});
+            .DataType({ge::DT_FLOAT, ge::DT_FLOAT})
+            .Format({ge::FORMAT_ND, ge::FORMAT_NDC1HWC0})
+            .UnknownShapeFormat({ge::FORMAT_ND, ge::FORMAT_NDC1HWC0});
         this->Input("grad_y")
             .ParamType(REQUIRED)
-            .DataType({ge::DT_FLOAT})
-            .Format({ge::FORMAT_ND})
-            .UnknownShapeFormat({ge::FORMAT_ND});
+            .DataType({ge::DT_FLOAT, ge::DT_FLOAT})
+            .Format({ge::FORMAT_ND, ge::FORMAT_NDC1HWC0})
+            .UnknownShapeFormat({ge::FORMAT_ND, ge::FORMAT_NDC1HWC0});
         this->Output("grad_z")
             .ParamType(REQUIRED)
-            .DataType({ge::DT_FLOAT})
-            .Format({ge::FORMAT_ND})
-            .UnknownShapeFormat({ge::FORMAT_ND});
+            .DataType({ge::DT_FLOAT, ge::DT_FLOAT})
+            .Format({ge::FORMAT_ND, ge::FORMAT_NDC1HWC0})
+            .UnknownShapeFormat({ge::FORMAT_ND, ge::FORMAT_NDC1HWC0});
 
         this->SetInferShape(ge::Conv3DGeluGradInferShape).SetInferDataType(ge::Conv3DGeluGradInferDataType);
         this->AICore().SetTiling(optiling::Conv3DGeluGradTilingFunc);
@@ -140,6 +135,7 @@ public:
             .ExtendCfgInfo("aclnnSupport.value", "support_aclnn")
             .ExtendCfgInfo("jitCompile.flag", "false");
         this->AICore().AddConfig("ascend910b", cfg);
+        this->AICore().AddConfig("ascend910_93", cfg);
     }
 };
 

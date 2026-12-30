@@ -45,14 +45,15 @@ TEST(Conv3dGeluRoute, Direct1x1AcceptsMeasuredFastRange)
     EXPECT_TRUE(Direct1x1(8, 64));
     EXPECT_TRUE(Direct1x1(32, 32));
     EXPECT_TRUE(Direct1x1(128, 64));
+    EXPECT_TRUE(Direct1x1(1, 32));
+    EXPECT_TRUE(Direct1x1(4, 2));
+    EXPECT_TRUE(Direct1x1(7, 16));
+    EXPECT_TRUE(Direct1x1(32, 65));
+    EXPECT_TRUE(Direct1x1(256, 512));
 }
 
 TEST(Conv3dGeluRoute, Direct1x1RejectsSlowOrNonPointwise)
 {
-    EXPECT_FALSE(Direct1x1(1, 32));
-    EXPECT_FALSE(Direct1x1(7, 16));
-    EXPECT_FALSE(Direct1x1(32, 65));
-    EXPECT_FALSE(Direct1x1(256, 512));
     EXPECT_FALSE(Direct1x1(16, 16, /*groups=*/2));
     EXPECT_FALSE(Direct1x1(16, 16, 1, /*kd=*/3));
     EXPECT_FALSE(Direct1x1(16, 16, 1, 1, /*stride=*/2));
@@ -115,6 +116,9 @@ TEST(Conv3dGeluScaleValid, RejectsNonPositiveStrideOrDilation)
 
 TEST(Conv3dGeluOutSize, NonPositiveWhenWindowDoesNotFit)
 {
+    EXPECT_EQ(Conv3dGeluOutSize(2, 0, 0, 3, 1, 2), 0);
+    EXPECT_EQ(Conv3dGeluOutSize(4, 0, 0, 3, 2, 3), 0);
+    EXPECT_EQ(Conv3dGeluOutSize(2, 0, 1, 3, 1, 2), 1);
     // in=2, pad=0, k=3, dil=1, stride=1 -> (2 - 2 - 1) / 1 + 1 = 0
     EXPECT_EQ(Conv3dGeluOutSize(2, 0, 0, 3, 1, 1), 0);
     // in=1, pad=0, k=5, dil=1, stride=1 -> (1 - 4 - 1) / 1 + 1 = -3

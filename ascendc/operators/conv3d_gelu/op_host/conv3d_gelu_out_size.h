@@ -44,7 +44,10 @@ inline bool Conv3dGeluScaleValid(const int64_t stride[3], const int64_t dilation
 inline int64_t Conv3dGeluOutSize(int64_t inSize, int64_t padBefore, int64_t padAfter, int64_t kernel, int64_t dilation,
                                  int64_t stride)
 {
-    return (inSize + padBefore + padAfter - dilation * (kernel - 1) - 1) / stride + 1;
+    // C++ truncates a negative quotient toward zero. Match floor division
+    // so a window that misses by less than one stride still fails validation.
+    const int64_t available = inSize + padBefore + padAfter - dilation * (kernel - 1) - 1;
+    return available / stride + 1 - (available % stride < 0);
 }
 
 /** D/H/W 输出尺寸都必须为正。窗口落不进输入时公式会得到 0 或负数。 */

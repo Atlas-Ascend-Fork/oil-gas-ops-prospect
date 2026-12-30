@@ -142,7 +142,7 @@ bash tests/run_whl_tests.sh                      # 用现有 OPP 缓存重建并
 | [`FusedBiasSoftmax`](ascendc/operators/fused_bias_softmax/) | AscendC / OPP `.run` | `softmax(x + bias1 + bias2, -1)`；Python API 有独立输出和原地两种形式 | `fp32` / `fp16` / `bf16`，`ND` |
 | [`FusedSoftmaxGrad`](ascendc/operators/fused_softmax_grad/) | AscendC / OPP `.run`（可走 MIX） | 注意力 softmax JVP；Python API 有独立输出和原地两种形式 | `fp32` / `fp16` / `bf16`，`ND` |
 | [`Conv3DGelu`](ascendc/operators/conv3d_gelu/) | AscendC / OPP `.run`（MIX cube+vector） | `gelu_tanh(conv3d(x, weight, bias))`，不保存二者之间的预激活 | `float32` / `NCDHW` |
-| [`Conv3DGeluGrad`](ascendc/operators/conv3d_gelu_grad/) | AscendC / OPP `.run`（AIV + 内置 conv3d 反向） | 重算 conv3d，再 GELU 反向，再 conv3d 反向 | `float32` / `NCDHW` |
+| [`Conv3DGeluGrad`](ascendc/operators/conv3d_gelu_grad/) | AscendC / OPP `.run` | 一次调用写出 `dx`、`dW`、`db`，预激活留在算子 workspace | `float32` / `NCDHW` |
 | [`ROIAlignRotated`](ascendc/operators/roi_align_rotated/) | AscendC / OPP `.run`（AIV-only） | 旋转 ROIAlign：`input[N,C,H,W] + rois[K,6] -> out[K,C,PH,PW]`，双线性采样 | `float32` / `ND` |
 | [`ROIAlignRotatedGrad`](ascendc/operators/roi_align_rotated_grad/) | AscendC / OPP `.run`（AIV-only） | `ROIAlignRotated` 的反向 | `float32` / `ND` |
 | [`SwapAlign2Nat`](ascendc/operators/swap_align2nat/) | AscendC / OPP `.run`（AIV-only） | TensorMask SwapAlign2Nat：16 点四维线性插值 | `float32` / `ND` |

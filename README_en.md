@@ -142,7 +142,7 @@ The table lists common APIs. See the [operator list](docs/en/op_list.md) for all
 | [`FusedBiasSoftmax`](ascendc/operators/fused_bias_softmax/) | AscendC / OPP `.run` | `softmax(x + bias1 + bias2, -1)`; Python APIs provide out-of-place and in-place forms | `fp32` / `fp16` / `bf16`, `ND` |
 | [`FusedSoftmaxGrad`](ascendc/operators/fused_softmax_grad/) | AscendC / OPP `.run` (may use MIX) | attention softmax JVP; Python APIs provide out-of-place and in-place forms | `fp32` / `fp16` / `bf16`, `ND` |
 | [`Conv3DGelu`](ascendc/operators/conv3d_gelu/) | AscendC / OPP `.run` (MIX cube+vector) | `gelu_tanh(conv3d(x, weight, bias))`, without retaining the pre-activation between the two ops | `float32` / `NCDHW` |
-| [`Conv3DGeluGrad`](ascendc/operators/conv3d_gelu_grad/) | AscendC / OPP `.run` (AIV + built-in conv3d backward) | recompute conv3d, then GELU backward, then conv3d backward | `float32` / `NCDHW` |
+| [`Conv3DGeluGrad`](ascendc/operators/conv3d_gelu_grad/) | AscendC / OPP `.run` | one call writes `dx`, `dW` and `db`; the pre-activation stays in operator workspace | `float32` / `NCDHW` |
 | [`ROIAlignRotated`](ascendc/operators/roi_align_rotated/) | AscendC / OPP `.run` (AIV-only) | rotated ROIAlign: `input[N,C,H,W] + rois[K,6] -> out[K,C,PH,PW]` with bilinear sampling | `float32` / `ND` |
 | [`ROIAlignRotatedGrad`](ascendc/operators/roi_align_rotated_grad/) | AscendC / OPP `.run` (AIV-only) | backward of `ROIAlignRotated` | `float32` / `ND` |
 | [`SwapAlign2Nat`](ascendc/operators/swap_align2nat/) | AscendC / OPP `.run` (AIV-only) | TensorMask SwapAlign2Nat: 16-point 4D linear interpolation | `float32` / `ND` |

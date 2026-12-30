@@ -29,6 +29,7 @@ import subprocess
 import sys
 import time
 from dataclasses import dataclass
+from statistics import median
 
 # 必须在 import torch 之前。setdefault 对已经启动的解释器无效。
 os.environ.setdefault("ACLNN_CACHE_LIMIT", "0")
@@ -58,12 +59,13 @@ def build_ext() -> None:
 
 def parse_args(argv):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--policy", choices=("memory", "speed"), default="memory")
     parser.add_argument("--build-ext", action="store_true", help="先就地编译 conv3d_gelu_npu 扩展")
     parser.add_argument(
         "--mode",
         choices=("all", "precision", "perf"),
         default="all",
-        help="all=精度+性能+显存；precision=只精度；perf=只计时且不以加速比作为退出码",
+        help="all=精度+性能+显存；precision=只精度；perf=计时并检查 1×1 加速比",
     )
     return parser.parse_args(argv)
 
@@ -168,7 +170,7 @@ def _held_mb(fn) -> float:
 
 def run_case(
     name, x_shape, w_shape, stride=1, padding=0, bias=True, seed=0, dilation=1,
-    padding_mode="zeros", measure_prec=True, measure_perf=True, measure_mem=True,
+    padding_mode="zeros", measure_prec=True, measure_perf=True, measure_mem=True, policy="memory",
 ) -> CaseResult:
     torch.manual_seed(seed)
     device = torch.device("npu:0")
@@ -182,7 +184,7 @@ def run_case(
     def custom():
         return conv3d_gelu(
             x, weight, b, stride=stride, padding=padding, dilation=dilation, groups=1,
-            padding_mode=padding_mode,
+            padding_mode=padding_mode, policy=policy,
         )
 
     # 基准用 CPU fp32。NPU 上 allow_hf32 默认打开，会把 conv 拉到 1e-4，不能当 float32 真值。
@@ -213,21 +215,31 @@ def run_case(
         y1 = _conv_ref(x1, w1, b1, stride, padding, dilation, padding_mode)
         y2 = conv3d_gelu(
             x2, w2, b2, stride=stride, padding=padding, dilation=dilation, groups=1,
-            padding_mode=padding_mode,
+            padding_mode=padding_mode, policy=policy,
         )
         g = torch.randn_like(y1)
         y1.backward(g)
+        # Finish the native reference before launching the fused backward.
+        _sync()
         y2.backward(g)
         _sync()
-        # 输入梯度应与整幅反向一致。权重梯度在 NPU 上是原子累加，分块后噪声更大，单独放宽。
+        # Check all three outputs on the same upstream gradient. Reductions
+        # across windows are compared by relative L2, independently of dx.
+        for label, ref, got in (("dW", w1, w2), ("db", b1, b2)):
+            if ref is not None:
+                err = ((got.grad - ref.grad).norm() / ref.grad.norm().clamp_min(1e-8)).item()
+                print(f"[gradient] {name} {label} relative_l2={err:.4e}")
+                if not err < 1e-4:
+                    raise AssertionError(f"{name} {label} relative L2 error {err}")
         grad_max = (x1.grad - x2.grad).abs().max().item()
         del y1, y2, x1, w1, b1, x2, w2, b2, g, y_base, y_custom
         torch.npu.empty_cache()
 
     base_ms = custom_ms = 0.0
     if measure_perf:
-        base_ms = _bench(baseline)
-        custom_ms = _bench(custom)
+        # Interleave paired samples so one scheduling spike cannot decide the gate.
+        pairs = [(_bench(baseline), _bench(custom)) for _ in range(5)]
+        base_ms, custom_ms = (median(samples) for samples in zip(*pairs))
     base_peak = custom_peak = 0.0
     if measure_mem:
         base_peak = _peak_mb(baseline)
@@ -239,7 +251,7 @@ def run_case(
     def custom_train():
         return conv3d_gelu(
             x, weight, b, stride=stride, padding=padding, dilation=dilation, groups=1,
-            padding_mode=padding_mode,
+            padding_mode=padding_mode, policy=policy,
         )
 
     # 两次测量之间清掉上一轮 backward 留下的 grad，避免干扰分配。
@@ -286,8 +298,8 @@ def main(argv=None) -> int:
     if args.build_ext:
         build_ext()
     _check_param_contract()
-    os.environ.setdefault("OIL_GAS_OPS_CONV3D_GELU_IMPL", "ascendc")
-    os.environ.setdefault("OIL_GAS_OPS_REQUIRE_ASCENDC_CONV3D_GELU", "1")
+    os.environ["OIL_GAS_OPS_CONV3D_GELU_IMPL"] = "ascendc"
+    os.environ["OIL_GAS_OPS_REQUIRE_ASCENDC_CONV3D_GELU"] = "1"
     if not torch.npu.is_available():
         print("NPU 不可用")
         return 1
@@ -321,7 +333,7 @@ def main(argv=None) -> int:
         results.append(run_case(
             name, xs, ws, stride=stride, padding=padding, bias=bias, dilation=dilation,
             padding_mode=padding_mode, measure_prec=want_prec, measure_perf=want_perf,
-            measure_mem=want_mem,
+            measure_mem=want_mem, policy=args.policy,
         ))
 
     if want_prec:
@@ -349,9 +361,11 @@ def main(argv=None) -> int:
                 f"{r.base_held_mb:10.1f} {r.custom_held_mb:10.1f} {r.held_saved_mb:10.1f}"
             )
 
+    named = {r.name: r for r in results}
+    perf_ok = want_perf and all(named[key].speedup > 1.05 for key in ("k1_latent", "k1_wide"))
     if args.mode == "perf":
-        print("PASS")
-        return 0
+        print("PASS" if perf_ok else "perf FAIL")
+        return 0 if perf_ok else 2
 
     # 前向相对 CPU fp32 < 1e-5。输入梯度在大张量上有约 1e-4 的 NPU 原子累加噪声。
     prec_ok = all(r.rel < 1e-5 and r.grad_max_abs < 1e-4 for r in results)
@@ -359,10 +373,7 @@ def main(argv=None) -> int:
         print("ALL PASS" if prec_ok else "precision FAIL")
         return 0 if prec_ok else 1
 
-    named = {r.name: r for r in results}
     big = named["k3_160"]
-    # 1×1 直写必须明显更快。3×3 按一个输出平面切，换的是整幅私有格式缓冲，不要求加速。
-    perf_ok = named["k1_latent"].speedup > 1.05 and named["k1_wide"].speedup > 1.05
     peak_ok = big.custom_peak_mb < big.base_peak_mb - 0.4 * big.activation_mb
     # 预激活大约一整份输出。持有显存至少少掉该激活的 40%，才算去掉了 conv/gelu 之间的缓冲。
     mem_ok = big.held_saved_mb > 0.4 * big.activation_mb
