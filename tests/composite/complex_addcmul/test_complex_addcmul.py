@@ -96,6 +96,30 @@ def _backward_case(device, dtype, shapes, value):
     return [g.cpu() for g in npu_grads], cpu_grads, dtype
 
 
+@pytest.mark.parametrize("device", ["cpu", pytest.param("npu", marks=npu_only)])
+@pytest.mark.parametrize("dtype, exponent", [(torch.complex64, 80), (torch.complex128, 550)])
+@pytest.mark.parametrize("large_factors", [True, False])
+def test_scale_before_product(device, dtype, exponent, large_factors):
+    # The unscaled product or scaling the upstream gradient first would overflow.
+    factor = 2.0 ** (exponent if large_factors else -exponent)
+    value = 1j / factor
+    seed = torch.tensor([2.0 ** exponent], dtype=dtype)
+
+    def run(op, target):
+        args = [
+            torch.tensor([z], dtype=dtype, device=target, requires_grad=True)
+            for z in (0j, factor, factor * 1j)
+        ]
+        out = op(*args, value=value)
+        return (out, *torch.autograd.grad(out, args, seed.to(target)))
+
+    expected = run(torch.addcmul, "cpu")
+    actual = run(complex_addcmul, device)
+    for result, reference in zip(actual, expected):
+        assert torch.isfinite(reference).all()
+        torch.testing.assert_close(result.cpu(), reference, rtol=0, atol=0)
+
+
 class TestCPUForward:
     @pytest.mark.parametrize("dtype", _DTYPES)
     @pytest.mark.parametrize("shapes", _SHAPES)

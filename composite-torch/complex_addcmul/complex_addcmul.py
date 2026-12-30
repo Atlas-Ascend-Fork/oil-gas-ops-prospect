@@ -114,10 +114,11 @@ class _ComplexAddcmulFunction(Function):
         br, bi = _broadcast_parts(tensor2, shape, dtype)
         vr, vi = _scalar_parts(value, dtype)
 
-        pr, pi = complex_mul(ar, ai, br, bi)
-        wr = ir + vr * pr - vi * pi
-        wi = ii + vr * pi + vi * pr
-        return torch.complex(wr, wi).view(shape)
+        # Match torch.addcmul: scale tensor1 before the product can overflow.
+        sr = vr * ar - vi * ai
+        si = vr * ai + vi * ar
+        pr, pi = complex_mul(sr, si, br, bi)
+        return torch.complex(ir + pr, ii + pi).view(shape)
 
     @staticmethod
     def backward(ctx, grad_output):
@@ -133,19 +134,10 @@ class _ComplexAddcmulFunction(Function):
         br, bi = _broadcast_parts(tensor2, shape, dtype)
         vr, vi = _scalar_parts(value, dtype)
 
-        # PyTorch 复数 autograd 约定：dL/dt = conj(value) * grad_output * conj(t)。
-        # value 也是复数时，原生 addcmul 的梯度用的是 conj(value)
-        # （已用 CPU 原生算子实测核对）。conj 只作用于 t，所以先算
-        # complex_mul(g, conj(t))，再左乘 conj(value)。
-        t1r, t1i = complex_mul(gr, gi, br, -bi)
-        t2r, t2i = complex_mul(gr, gi, ar, -ai)
-
-        cvr = vr          # conj(value) 的实部
-        cvi = -vi         # conj(value) 的虚部
-        g1r = cvr * t1r - cvi * t1i
-        g1i = cvr * t1i + cvi * t1r
-        g2r = cvr * t2r - cvi * t2i
-        g2i = cvr * t2i + cvi * t2r
+        # Scale each opposite factor before multiplying by grad_output.
+        # Conjugate the full scaled factor, including a complex value.
+        g1r, g1i = complex_mul(gr, gi, vr * br - vi * bi, -(vr * bi + vi * br))
+        g2r, g2i = complex_mul(gr, gi, vr * ar - vi * ai, -(vr * ai + vi * ar))
 
         return (
             _unbroadcast(grad_output, input.shape),
