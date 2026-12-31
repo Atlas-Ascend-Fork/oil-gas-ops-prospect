@@ -27,6 +27,7 @@
  */
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <unordered_map>
 #include <unordered_set>
@@ -100,23 +101,40 @@ bool IsE2eCollide(const at::Tensor& t)
 
 void MixHash(uint64_t& h, uint64_t v) { h ^= v + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2); }
 
-uint64_t LaunchKey(const at::Tensor& primary, bool backward, const at::Tensor* a, const at::Tensor* b)
+struct AclTensorDeleter {
+    void operator()(aclTensor* t) const noexcept { Destroy(t); }
+};
+using AclTensorPtr = std::unique_ptr<aclTensor, AclTensorDeleter>;
+
+AclTensorPtr MakeCheckedTensor(const at::Tensor& t, const char* name)
 {
-    uint64_t h = backward ? 1 : 0;
-    MixHash(h, static_cast<uint64_t>(primary.scalar_type()));
-    for (const auto d : primary.sizes()) {
+    AclTensorPtr ptr(CreateNdTensor(ShapeOf(t), t.scalar_type(), t.data_ptr()));
+    TORCH_CHECK(ptr != nullptr, "fused_bias_softmax: aclCreateTensor failed for ", name);
+    return ptr;
+}
+
+void HashTensorMeta(uint64_t& h, const at::Tensor* t)
+{
+    if (t == nullptr) {
+        MixHash(h, 0ULL);
+        return;
+    }
+    MixHash(h, 1ULL);
+    MixHash(h, static_cast<uint64_t>(t->device().index()));
+    MixHash(h, static_cast<uint64_t>(t->scalar_type()));
+    const auto sizes = t->sizes();
+    MixHash(h, static_cast<uint64_t>(sizes.size()));
+    for (const auto d : sizes) {
         MixHash(h, static_cast<uint64_t>(d));
     }
-    if (a != nullptr) {
-        for (const auto d : a->sizes()) {
-            MixHash(h, static_cast<uint64_t>(d));
-        }
-    }
-    if (b != nullptr) {
-        for (const auto d : b->sizes()) {
-            MixHash(h, static_cast<uint64_t>(d));
-        }
-    }
+}
+
+uint64_t LaunchKey(const at::Tensor& primary, bool backward, const at::Tensor* a, const at::Tensor* b)
+{
+    uint64_t h = backward ? 1ULL : 0ULL;
+    HashTensorMeta(h, &primary);
+    HashTensorMeta(h, a);
+    HashTensorMeta(h, b);
     return h;
 }
 
@@ -155,43 +173,127 @@ void NoteLaunchAndBreak(const at::Tensor& t, bool backward, uint64_t fullKey)
     }
 }
 
+struct TensorKeyPart {
+    bool present = false;
+    int64_t deviceIndex = 0;
+    int64_t dtype = 0;
+    std::vector<int64_t> shape;
+
+    bool operator==(const TensorKeyPart& other) const noexcept
+    {
+        return present == other.present && deviceIndex == other.deviceIndex && dtype == other.dtype &&
+               shape == other.shape;
+    }
+};
+
+struct FwdCacheKey {
+    TensorKeyPart x;
+    TensorKeyPart b1;
+    TensorKeyPart b2;
+
+    bool operator==(const FwdCacheKey& other) const noexcept
+    {
+        return x == other.x && b1 == other.b1 && b2 == other.b2;
+    }
+};
+
+struct FwdCacheKeyHash {
+    static void MixPart(uint64_t& h, const TensorKeyPart& p) noexcept
+    {
+        MixHash(h, p.present ? 1ULL : 0ULL);
+        if (!p.present) {
+            return;
+        }
+        MixHash(h, static_cast<uint64_t>(p.deviceIndex));
+        MixHash(h, static_cast<uint64_t>(p.dtype));
+        MixHash(h, static_cast<uint64_t>(p.shape.size()));
+        for (const auto d : p.shape) {
+            MixHash(h, static_cast<uint64_t>(d));
+        }
+    }
+
+    size_t operator()(const FwdCacheKey& key) const noexcept
+    {
+        uint64_t h = 0ULL;
+        MixPart(h, key.x);
+        MixPart(h, key.b1);
+        MixPart(h, key.b2);
+        return static_cast<size_t>(h);
+    }
+};
+
+TensorKeyPart MakeKeyPart(const std::optional<at::Tensor>& opt)
+{
+    TensorKeyPart part;
+    if (!opt.has_value()) {
+        return part;
+    }
+    part.present = true;
+    part.deviceIndex = static_cast<int64_t>(opt->device().index());
+    part.dtype = static_cast<int64_t>(opt->scalar_type());
+    part.shape = ShapeOf(*opt);
+    return part;
+}
+
+FwdCacheKey MakeFwdCacheKey(const at::Tensor& x, const std::optional<at::Tensor>& bias1,
+                            const std::optional<at::Tensor>& bias2)
+{
+    FwdCacheKey key;
+    key.x.present = true;
+    key.x.deviceIndex = static_cast<int64_t>(x.device().index());
+    key.x.dtype = static_cast<int64_t>(x.scalar_type());
+    key.x.shape = ShapeOf(x);
+    key.b1 = MakeKeyPart(bias1);
+    key.b2 = MakeKeyPart(bias2);
+    return key;
+}
+
 struct CachedFwd {
     aclOpExecutor* executor = nullptr;
     uint64_t workspaceSize = 0;
-    aclTensor* xT = nullptr;
-    aclTensor* yT = nullptr;
-    aclTensor* b1T = nullptr;
-    aclTensor* b2T = nullptr;
+    AclTensorPtr xT;
+    AclTensorPtr yT;
+    AclTensorPtr b1T;
+    AclTensorPtr b2T;
 };
 
-// 按 (shape/dtype/bias) key 常驻 executor 与 aclTensor 壳。不缓存用户数据，
+// 按精确 (device/shape/dtype/bias) key 常驻 executor 与 aclTensor 壳。不缓存用户数据，
 // 不 DestroyExecutor。每次把本跳 data_ptr 写进同一组壳再 launch。
 void LaunchBiasSoftmax(const at::Tensor& x, const std::optional<at::Tensor>& bias1,
-                       const std::optional<at::Tensor>& bias2, const at::Tensor& y, uint64_t key)
+                       const std::optional<at::Tensor>& bias2, const at::Tensor& y)
 {
-    thread_local std::unordered_map<uint64_t, CachedFwd> slots;
+    thread_local std::unordered_map<FwdCacheKey, CachedFwd, FwdCacheKeyHash> slots;
+    const FwdCacheKey key = MakeFwdCacheKey(x, bias1, bias2);
     CachedFwd& slot = slots[key];
     if (slot.executor == nullptr) {
-        slot.xT = CreateNdTensor(ShapeOf(x), x.scalar_type(), x.data_ptr());
-        slot.yT = CreateNdTensor(ShapeOf(y), y.scalar_type(), y.data_ptr());
-        slot.b1T = bias1.has_value() ? CreateNdTensor(ShapeOf(*bias1), bias1->scalar_type(), bias1->data_ptr()) :
-                                       nullptr;
-        slot.b2T = bias2.has_value() ? CreateNdTensor(ShapeOf(*bias2), bias2->scalar_type(), bias2->data_ptr()) :
-                                       nullptr;
-        auto ret = aclnnFusedBiasSoftmaxGetWorkspaceSize(slot.xT, slot.b1T, slot.b2T, slot.yT, &slot.workspaceSize,
-                                                         &slot.executor);
+        AclTensorPtr xT = MakeCheckedTensor(x, "x");
+        AclTensorPtr yT = MakeCheckedTensor(y, "y");
+        AclTensorPtr b1T = bias1.has_value() ? MakeCheckedTensor(*bias1, "bias1") : nullptr;
+        AclTensorPtr b2T = bias2.has_value() ? MakeCheckedTensor(*bias2, "bias2") : nullptr;
+        uint64_t workspaceSize = 0;
+        aclOpExecutor* executor = nullptr;
+        auto ret = aclnnFusedBiasSoftmaxGetWorkspaceSize(xT.get(), b1T.get(), b2T.get(), yT.get(), &workspaceSize,
+                                                         &executor);
         TORCH_CHECK(ret == ACL_SUCCESS, "aclnnFusedBiasSoftmaxGetWorkspaceSize failed, ret=", static_cast<int>(ret));
-        MakeExecutorRepeatable(slot.executor);
+        MakeExecutorRepeatable(executor);
+        slot.xT = std::move(xT);
+        slot.yT = std::move(yT);
+        slot.b1T = std::move(b1T);
+        slot.b2T = std::move(b2T);
+        slot.workspaceSize = workspaceSize;
+        slot.executor = executor;
     }
 
-    BindInputAddr(slot.executor, 0, slot.xT, x.data_ptr());
-    if (slot.b1T != nullptr) {
-        BindInputAddr(slot.executor, 1, slot.b1T, bias1->data_ptr());
+    TORCH_CHECK((slot.b1T != nullptr) == bias1.has_value() && (slot.b2T != nullptr) == bias2.has_value(),
+                "fused_bias_softmax: cached bias slot mismatch");
+    BindInputAddr(slot.executor, 0, slot.xT.get(), x.data_ptr());
+    if (bias1.has_value()) {
+        BindInputAddr(slot.executor, 1, slot.b1T.get(), bias1->data_ptr());
     }
-    if (slot.b2T != nullptr) {
-        BindInputAddr(slot.executor, 2, slot.b2T, bias2->data_ptr());
+    if (bias2.has_value()) {
+        BindInputAddr(slot.executor, 2, slot.b2T.get(), bias2->data_ptr());
     }
-    BindOutputAddr(slot.executor, 0, slot.yT, y.data_ptr());
+    BindOutputAddr(slot.executor, 0, slot.yT.get(), y.data_ptr());
 
     void* workspace = nullptr;
     at::Tensor& workspaceTensor = StableWorkspace(false, slot.workspaceSize, x);
@@ -206,21 +308,22 @@ void LaunchBiasSoftmax(const at::Tensor& x, const std::optional<at::Tensor>& bia
 void LaunchSoftmaxGrad(const at::Tensor& probs, const at::Tensor& gradOutput, const at::Tensor& values,
                        const at::Tensor& out)
 {
-    auto probsT = CreateNdTensor(ShapeOf(probs), probs.scalar_type(), probs.data_ptr());
-    auto goT = CreateNdTensor(ShapeOf(gradOutput), gradOutput.scalar_type(), gradOutput.data_ptr());
-    auto vT = CreateNdTensor(ShapeOf(values), values.scalar_type(), values.data_ptr());
-    auto outT = CreateNdTensor(ShapeOf(out), out.scalar_type(), out.data_ptr());
+    AclTensorPtr probsT = MakeCheckedTensor(probs, "probs");
+    AclTensorPtr goT = MakeCheckedTensor(gradOutput, "grad_output");
+    AclTensorPtr vT = MakeCheckedTensor(values, "values");
+    AclTensorPtr outT = MakeCheckedTensor(out, "out");
 
     aclrtStream stream = c10_npu::getCurrentNPUStream().stream(false);
     uint64_t workspaceSize = 0;
     aclOpExecutor* executor = nullptr;
-    auto ret = aclnnFusedSoftmaxGradGetWorkspaceSize(probsT, goT, vT, outT, &workspaceSize, &executor);
+    auto ret = aclnnFusedSoftmaxGradGetWorkspaceSize(probsT.get(), goT.get(), vT.get(), outT.get(), &workspaceSize,
+                                                     &executor);
     TORCH_CHECK(ret == ACL_SUCCESS, "aclnnFusedSoftmaxGradGetWorkspaceSize failed, ret=", static_cast<int>(ret));
     MakeExecutorRepeatable(executor);
-    BindInputAddr(executor, 0, probsT, probs.data_ptr());
-    BindInputAddr(executor, 1, goT, gradOutput.data_ptr());
-    BindInputAddr(executor, 2, vT, values.data_ptr());
-    BindOutputAddr(executor, 0, outT, out.data_ptr());
+    BindInputAddr(executor, 0, probsT.get(), probs.data_ptr());
+    BindInputAddr(executor, 1, goT.get(), gradOutput.data_ptr());
+    BindInputAddr(executor, 2, vT.get(), values.data_ptr());
+    BindOutputAddr(executor, 0, outT.get(), out.data_ptr());
 
     void* workspace = nullptr;
     at::Tensor& workspaceTensor = StableWorkspace(true, workspaceSize, probs);
@@ -229,11 +332,6 @@ void LaunchSoftmaxGrad(const at::Tensor& probs, const at::Tensor& gradOutput, co
     }
     ret = aclnnFusedSoftmaxGrad(workspace, workspaceSize, executor, stream);
     TORCH_CHECK(ret == ACL_SUCCESS, "aclnnFusedSoftmaxGrad failed, ret=", static_cast<int>(ret));
-
-    Destroy(probsT);
-    Destroy(goT);
-    Destroy(vT);
-    Destroy(outT);
 }
 
 } // namespace
@@ -267,7 +365,7 @@ at::Tensor fused_bias_softmax_forward(const at::Tensor& x, std::optional<at::Ten
     const at::Tensor* b2 = bias2.has_value() ? &bias2.value() : nullptr;
     const uint64_t key = LaunchKey(x, /*backward=*/false, b1, b2);
     NoteLaunchAndBreak(x, /*backward=*/false, key);
-    LaunchBiasSoftmax(x, bias1, bias2, y, key);
+    LaunchBiasSoftmax(x, bias1, bias2, y);
     return y;
 }
 
@@ -281,7 +379,7 @@ at::Tensor fused_bias_softmax_forward_out(const at::Tensor& x, const at::Tensor&
     const at::Tensor* b2 = bias2.has_value() ? &bias2.value() : nullptr;
     const uint64_t key = LaunchKey(x, /*backward=*/false, b1, b2);
     NoteLaunchAndBreak(x, /*backward=*/false, key);
-    LaunchBiasSoftmax(x, bias1, bias2, y, key);
+    LaunchBiasSoftmax(x, bias1, bias2, y);
     return y;
 }
 
